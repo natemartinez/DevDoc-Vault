@@ -1,0 +1,6 @@
+{
+  "name": "DevDoc Vault",
+  "description": "Local-first documentation system for tracking software projects across distinct development lifecycle stages.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
