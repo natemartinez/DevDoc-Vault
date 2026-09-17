@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { AttachmentUploader } from './AttachmentUploader';
+import { SnippetCarousel } from './SnippetCarousel';
+import { MermaidModal } from './MermaidModal';
 import {
   extractFrontmatter,
   updateFrontmatterTitle,
@@ -52,6 +54,13 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
   const [lastSavedTime, setLastSavedTime] = useState<Date | null>(
     document?.updated_at ? new Date(document.updated_at) : null
   );
+  const [isMermaidStudioOpen, setIsMermaidStudioOpen] = useState(false);
+
+  const handleApplyMermaidFromStudio = (newChart: string) => {
+    const snippet = '```mermaid\n' + newChart.trim() + '\n```';
+    insertSnippet(snippet);
+    setIsMermaidStudioOpen(false);
+  };
 
   // Reactively parse frontmatter from markdown content
   const parsedFrontmatterData = React.useMemo(() => {
@@ -414,68 +423,13 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
         </div>
       </div>
 
-      {/* Snippet Insert Quickbar (Available when editing) */}
+      {/* Snippet Insert Carousel (Available when editing) */}
       {viewMode !== 'preview' && (
-        <div className="px-4 py-2 border-b border-zinc-100 dark:border-zinc-800/60 bg-zinc-50/40 dark:bg-zinc-900/20 flex items-center gap-2 overflow-x-auto text-[11px]">
-          <span className="text-zinc-400 font-medium">Insert:</span>
-          <button
-            type="button"
-            onClick={() => {
-              const snippet = '```mermaid\ngraph TD\n    A[Client Request] --> B[API Gateway]\n    B --> C[(SQLite DB)]\n```';
-              // Select graph body: "    A[Client Request] --> B[API Gateway]\n    B --> C[(SQLite DB)]"
-              insertSnippet(snippet, 20, 89);
-            }}
-            className="flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition"
-            title="Insert editable Mermaid architecture diagram at cursor"
-          >
-            <Layers className="w-3 h-3 text-purple-500" />
-            <span>Mermaid Diagram</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              const snippet = '```env\n# Environment Configuration\nDATABASE_URL=sqlite:///data/vault.db\nSECRET_KEY=super_secret_token_123\n```';
-              // Select the env variables to edit
-              insertSnippet(snippet, 35, 98);
-            }}
-            className="flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition"
-            title="Insert editable masked .env secrets block at cursor"
-          >
-            <Shield className="w-3 h-3 text-amber-500" />
-            <span>Masked .env</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              const snippet = '- [ ] Step 1: Pre-flight database migration check\n- [ ] Step 2: Warm cache and health probe';
-              insertSnippet(snippet, 6, 49);
-            }}
-            className="flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition"
-            title="Insert editable interactive checklist at cursor"
-          >
-            <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-            <span>Interactive Checklist</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              const snippet = '---\ntitle: ' + (title || 'New Document') + '\nstatus: in_review\ntags: [core, v1]\nversion: "1.0.0"\n---';
-              insertSnippet(snippet, 0, snippet.length);
-            }}
-            className="flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition"
-            title="Insert editable YAML frontmatter metadata at cursor"
-          >
-            <FileCode className="w-3 h-3 text-blue-500" />
-            <span>Frontmatter Header</span>
-          </button>
-
-          <span className="text-[10px] text-zinc-400 dark:text-zinc-500 pl-1 border-l border-zinc-200 dark:border-zinc-800 hidden sm:inline">
-            Inserts at cursor & editable in real-time
-          </span>
-        </div>
+        <SnippetCarousel
+          onInsertSnippet={insertSnippet}
+          onOpenMermaidStudio={() => setIsMermaidStudioOpen(true)}
+          documentTitle={title}
+        />
       )}
 
       {/* Main Workspace Body */}
@@ -552,6 +506,16 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
           </aside>
         )}
       </div>
+
+      {/* Standalone Mermaid Studio Modal triggered from Snippet Carousel */}
+      {isMermaidStudioOpen && (
+        <MermaidModal
+          isOpen={isMermaidStudioOpen}
+          initialChart={`graph TD\n    Client[Web App] --> Gateway[API Gateway]\n    Gateway --> Service[Core Service]\n    Service --> DB[(SQLite WAL)]`}
+          onClose={() => setIsMermaidStudioOpen(false)}
+          onSave={handleApplyMermaidFromStudio}
+        />
+      )}
     </div>
   );
 };

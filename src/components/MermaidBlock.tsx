@@ -1,9 +1,11 @@
 import React, { useEffect, useId, useState } from 'react';
 import mermaid from 'mermaid';
-import { AlertCircle, Copy, Check } from 'lucide-react';
+import { AlertCircle, Copy, Check, Edit3, Maximize2, Layers } from 'lucide-react';
+import { MermaidModal } from './MermaidModal';
 
 interface MermaidBlockProps {
   chart: string;
+  onSaveChart?: (newChart: string) => void;
 }
 
 mermaid.initialize({
@@ -13,11 +15,12 @@ mermaid.initialize({
   fontFamily: 'inherit',
 });
 
-export const MermaidBlock: React.FC<MermaidBlockProps> = ({ chart }) => {
+export const MermaidBlock: React.FC<MermaidBlockProps> = ({ chart, onSaveChart }) => {
   const uniqueId = useId().replace(/[^a-zA-Z0-9]/g, '_');
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -52,39 +55,88 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({ chart }) => {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  if (error) {
-    return (
-      <div className="my-4 rounded-lg border border-amber-300/40 bg-amber-500/10 p-4 text-xs font-mono text-amber-800 dark:text-amber-200">
-        <div className="flex items-center gap-2 mb-2 font-semibold">
-          <AlertCircle className="w-4 h-4 text-amber-500" />
-          <span>Mermaid Syntax Warning</span>
-        </div>
-        <pre className="overflow-x-auto text-[11px] whitespace-pre-wrap">{chart}</pre>
-        <p className="mt-2 text-[10px] text-amber-600 dark:text-amber-400">{error}</p>
-      </div>
-    );
-  }
-
   return (
-    <div className="relative group my-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 p-4 transition-all">
-      <div className="flex items-center justify-between pb-2 mb-3 border-b border-zinc-200/60 dark:border-zinc-800/60 text-xs text-zinc-500">
-        <span className="font-mono text-[11px] uppercase tracking-wider font-semibold text-zinc-600 dark:text-zinc-400">
-          Architecture Diagram (Mermaid)
-        </span>
-        <button
-          type="button"
-          onClick={handleCopySource}
-          className="flex items-center gap-1 px-2 py-1 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-[11px] text-zinc-600 dark:text-zinc-300 transition-colors"
-          title="Copy Mermaid source code"
-        >
-          {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-          <span>{copied ? 'Copied' : 'Copy Code'}</span>
-        </button>
-      </div>
-      <div
-        className="flex justify-center items-center overflow-x-auto py-2 [&>svg]:max-w-full [&>svg]:h-auto"
-        dangerouslySetInnerHTML={{ __html: svg }}
-      />
-    </div>
+    <>
+      {error ? (
+        <div className="my-4 rounded-xl border border-amber-300/50 bg-amber-500/10 p-4 text-xs font-mono text-amber-800 dark:text-amber-200">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <AlertCircle className="w-4 h-4 text-amber-500" />
+              <span>Mermaid Syntax Warning</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsEditorOpen(true)}
+              className="flex items-center gap-1 px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-sans text-xs font-medium shadow-xs transition"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Open Studio & Fix</span>
+            </button>
+          </div>
+          <pre className="overflow-x-auto text-[11px] p-2 rounded bg-black/5 dark:bg-black/30 whitespace-pre-wrap">
+            {chart}
+          </pre>
+          <p className="mt-2 text-[10px] text-amber-600 dark:text-amber-400">{error}</p>
+        </div>
+      ) : (
+        <div className="relative group my-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 p-4 transition-all hover:border-purple-300 dark:hover:border-purple-800/60 shadow-2xs">
+          <div className="flex items-center justify-between pb-2 mb-3 border-b border-zinc-200/60 dark:border-zinc-800/60 text-xs text-zinc-500">
+            <div className="flex items-center gap-2">
+              <Layers className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+              <span className="font-mono text-[11px] uppercase tracking-wider font-semibold text-zinc-700 dark:text-zinc-300">
+                Architecture Diagram
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {/* Interactive Edit Diagram button */}
+              <button
+                type="button"
+                onClick={() => setIsEditorOpen(true)}
+                className="flex items-center gap-1 px-2 py-1 rounded bg-purple-50 dark:bg-purple-950/50 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/60 text-[11px] font-medium transition"
+                title="Open Interactive Mermaid Studio to edit this diagram"
+              >
+                <Edit3 className="w-3 h-3 text-purple-600 dark:text-purple-400" />
+                <span>Edit Diagram</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsEditorOpen(true)}
+                className="p-1 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 text-[11px] transition"
+                title="Fullscreen / Studio view"
+              >
+                <Maximize2 className="w-3 h-3" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopySource}
+                className="flex items-center gap-1 px-2 py-1 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-[11px] text-zinc-600 dark:text-zinc-300 transition"
+                title="Copy Mermaid source code"
+              >
+                {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                <span>{copied ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="flex justify-center items-center overflow-x-auto py-3 [&>svg]:max-w-full [&>svg]:h-auto"
+            dangerouslySetInnerHTML={{ __html: svg }}
+          />
+        </div>
+      )}
+
+      {/* Interactive Mermaid Studio Modal */}
+      {isEditorOpen && (
+        <MermaidModal
+          isOpen={isEditorOpen}
+          initialChart={chart}
+          onClose={() => setIsEditorOpen(false)}
+          onSave={onSaveChart}
+        />
+      )}
+    </>
   );
 };

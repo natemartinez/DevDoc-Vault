@@ -15,6 +15,24 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
 }) => {
   // Handler for interactive checklist checkboxes
   let checkboxCounter = 0;
+  let mermaidCounter = 0;
+
+  const handleMermaidBlockUpdate = (targetIndex: number, newChart: string) => {
+    if (!onContentChange) return;
+    let currentIndex = 0;
+    const updated = content.replace(
+      /(```mermaid[^\n]*\n)([\s\S]*?)(\n```)/g,
+      (match, open, _body, close) => {
+        const isTarget = currentIndex === targetIndex;
+        currentIndex++;
+        if (isTarget) {
+          return `${open}${newChart.trim()}${close}`;
+        }
+        return match;
+      }
+    );
+    onContentChange(updated);
+  };
 
   const handleCheckboxToggle = (targetIndex: number) => {
     if (!onContentChange) return;
@@ -48,7 +66,13 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
             const codeString = String(children).replace(/\n$/, '');
 
             if (!inline && lang === 'mermaid') {
-              return <MermaidBlock chart={codeString} />;
+              const blockIdx = mermaidCounter++;
+              return (
+                <MermaidBlock
+                  chart={codeString}
+                  onSaveChart={(newChart) => handleMermaidBlockUpdate(blockIdx, newChart)}
+                />
+              );
             }
 
             if (!inline && (lang === 'env' || lang === 'dotenv')) {
