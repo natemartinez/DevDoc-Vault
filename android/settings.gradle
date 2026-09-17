@@ -1,0 +1,2 @@
+rootProject.name = 'DevDocVault'
+include ':app'

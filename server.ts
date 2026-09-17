@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
 import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import { getDb } from './lib/db';
@@ -19,6 +20,12 @@ import {
   getAttachmentsForDocument,
   deleteAttachment,
 } from './app/actions/attachments';
+import {
+  exportFullVault,
+  importVaultBundle,
+  processSyncPush,
+  getSyncPull,
+} from './app/actions/sync';
 import type { LifecycleStage } from './types/vault';
 
 // Multer memory storage for server action consumption
@@ -232,9 +239,34 @@ async function startServer() {
   getDb();
   await seedDefaultDataIfEmpty();
 
+  // CORS middleware for mobile devices and APK WebView
+  app.use((req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(200);
+    }
+    next();
+  });
+
   // Basic middleware
-  app.use(express.json({ limit: '10mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+  app.use(express.json({ limit: '50mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+  // Helper to discover LAN IPv4 addresses
+  function getNetworkIps(): string[] {
+    const interfaces = os.networkInterfaces();
+    const ips: string[] = [];
+    for (const name of Object.keys(interfaces)) {
+      for (const iface of interfaces[name] || []) {
+        if (iface.family === 'IPv4' && !iface.internal) {
+          ips.push(iface.address);
+        }
+      }
+    }
+    return ips;
+  }
 
   // Static serving of vault assets
   const publicAssetsDir = path.join(process.cwd(), 'public', 'vault_assets');
@@ -243,11 +275,71 @@ async function startServer() {
   }
   app.use('/vault_assets', express.static(publicAssetsDir));
 
-  // --- API Routes ---
+  // Direct APK Download route for mobile devices
+  app.get(['/download/apk', '/DevDocVault.apk'], (req, res) => {
+    const apkPath = path.join(process.cwd(), 'DevDocVault.apk');
+    if (fs.existsSync(apkPath)) {
+      res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+      res.setHeader('Content-Disposition', 'attachment; filename="DevDocVault.apk"');
+      res.sendFile(apkPath);
+    } else {
+      res.status(404).send('DevDocVault.apk not found. Please run npm run build:apk:docker first.');
+    }
+  });
 
   // Health check
   app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', time: new Date().toISOString() });
+  });
+
+  // Network info for mobile connectivity
+  app.get('/api/network-info', (req, res) => {
+    const ips = getNetworkIps();
+    res.json({
+      success: true,
+      port: PORT,
+      primaryIp: ips[0] || 'localhost',
+      allIps: ips,
+      urls: {
+        local: `http://localhost:${PORT}`,
+        network: ips.length > 0 ? `http://${ips[0]}:${PORT}` : `http://localhost:${PORT}`,
+      },
+    });
+  });
+
+  // Vault Full Export (Mobile -> PC / PC -> Mobile bundle)
+  app.get('/api/vault/export', async (req, res) => {
+    try {
+      const data = await exportFullVault('PC SQLite Server');
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="devdoc-vault-backup-${new Date().toISOString().slice(0, 10)}.json"`
+      );
+      res.send(JSON.stringify(data, null, 2));
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Export failed';
+      res.status(500).json({ success: false, error: message });
+    }
+  });
+
+  // Vault Full Import (Merge projects, documents, and base64 attachments)
+  app.post('/api/vault/import', async (req, res) => {
+    const result = await importVaultBundle(req.body);
+    res.status(result.success ? 200 : 400).json(result);
+  });
+
+  // Delta Sync: Push changes from mobile client to PC SQLite
+  app.post('/api/sync/push', async (req, res) => {
+    const result = await processSyncPush(req.body);
+    res.status(result.success ? 200 : 400).json(result);
+  });
+
+  // Delta Sync: Pull updates from PC SQLite to mobile client
+  app.get('/api/sync/pull', async (req, res) => {
+    const since = req.query.since as string | undefined;
+    const result = await getSyncPull(since);
+    res.status(result.success ? 200 : 500).json(result);
   });
 
   // Projects
@@ -349,7 +441,16 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[DevDoc Vault] Server running on http://0.0.0.0:${PORT}`);
+    const ips = getNetworkIps();
+    console.log(`\n======================================================`);
+    console.log(`🚀 [DevDoc Vault] Server listening on:`);
+    console.log(`💻 Local (Mac):    http://localhost:${PORT}`);
+    if (ips.length > 0) {
+      console.log(`📱 Mobile (Phone): http://${ips[0]}:${PORT}`);
+      console.log(`   (Enter http://${ips[0]}:${PORT} on mobile or in the APK settings)`);
+      console.log(`📥 Download APK:   http://${ips[0]}:${PORT}/download/apk`);
+    }
+    console.log(`======================================================\n`);
   });
 }
 

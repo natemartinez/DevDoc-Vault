@@ -1,0 +1,391 @@
+/**
+ * DevDoc Vault - Client-Side Storage & Sync Engine
+ * Provides offline-first IndexedDB persistence for standalone mobile APKs,
+ * portable .vault.json file export/import, and bidirectional LAN sync.
+ */
+
+import type {
+  Attachment,
+  DocumentWithParsedFrontmatter,
+  Project,
+  LifecycleStage,
+} from '@/types/vault';
+import { extractFrontmatter } from './frontmatter';
+
+const DB_NAME = 'DevDocVaultOffline';
+const DB_VERSION = 1;
+
+/**
+ * Open or upgrade the client-side IndexedDB
+ */
+function openIndexedDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+    request.onupgradeneeded = (event) => {
+      const db = (event.target as IDBOpenDBRequest).result;
+      if (!db.objectStoreNames.contains('projects')) {
+        db.createObjectStore('projects', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('documents')) {
+        const docStore = db.createObjectStore('documents', { keyPath: 'id' });
+        docStore.createIndex('project_id', 'project_id', { unique: false });
+        docStore.createIndex('updated_at', 'updated_at', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('attachments')) {
+        const attStore = db.createObjectStore('attachments', { keyPath: 'id' });
+        attStore.createIndex('document_id', 'document_id', { unique: false });
+      }
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+/**
+ * Generic IndexedDB helper for all records in a store
+ */
+async function getAllFromStore<T>(storeName: string): Promise<T[]> {
+  const db = await openIndexedDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const store = tx.objectStore(storeName);
+    const req = store.getAll();
+    req.onsuccess = () => resolve(req.result as T[]);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+/**
+ * Generic IndexedDB helper to put a record
+ */
+async function putToStore<T>(storeName: string, item: T): Promise<void> {
+  const db = await openIndexedDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    const req = store.put(item);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
+/**
+ * Generic IndexedDB helper to delete a record
+ */
+async function deleteFromStore(storeName: string, id: string): Promise<void> {
+  const db = await openIndexedDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    const req = store.delete(id);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
+// ==========================================
+// Offline CRUD operations (Used on Mobile Standalone)
+// ==========================================
+
+export async function getLocalProjects(): Promise<Project[]> {
+  const projects = await getAllFromStore<Project>('projects');
+  if (projects.length === 0) {
+    // Seed initial demo project for mobile
+    const defaultProj: Project = {
+      id: 'default-mobile-project',
+      name: 'Mobile Engineering Vault',
+      slug: 'mobile-engineering-vault',
+      created_at: new Date().toISOString(),
+    };
+    await putToStore('projects', defaultProj);
+
+    // Seed initial demo document
+    const defaultDoc: DocumentWithParsedFrontmatter = {
+      id: 'welcome-mobile-doc',
+      project_id: defaultProj.id,
+      title: 'Welcome to DevDoc Vault Mobile',
+      stage: 'architecture' as LifecycleStage,
+      archetype: 'adr',
+      frontmatter_json: JSON.stringify({
+        title: 'Welcome to DevDoc Vault Mobile',
+        status: 'approved',
+        tags: ['mobile', 'offline', 'quickstart'],
+        version: '1.0.0',
+      }),
+      content_md: `---
+title: Welcome to DevDoc Vault Mobile
+status: approved
+tags: [mobile, offline, quickstart]
+version: "1.0.0"
+---
+
+# DevDoc Vault on Mobile
+
+You are running DevDoc Vault directly on your mobile device!
+
+### How Work Conversion Works:
+1. **Offline-First**: All edits are safely saved locally on your phone.
+2. **Convert to PC**:
+   - Tap **Sync & Transfer** at the top.
+   - Choose **Export Vault (.json)** to generate a backup file.
+   - Send this file to your computer (via email, cloud drive, or USB) and click **Import Vault** on your PC to load everything!
+3. **Direct Wi-Fi Sync**:
+   - If your phone is on the same Wi-Fi network as your PC, enter your PC's IP address (e.g. \`http://192.168.x.x:3000\`).
+   - Tap **Sync with PC** to instantly push mobile work to your computer.
+`,
+      frontmatter: {
+        title: 'Welcome to DevDoc Vault Mobile',
+        status: 'approved',
+        tags: ['mobile', 'offline', 'quickstart'],
+        version: '1.0.0',
+      },
+      updated_at: new Date().toISOString(),
+    };
+    await putToStore('documents', defaultDoc);
+
+    return [defaultProj];
+  }
+  return projects;
+}
+
+export async function createLocalProject(name: string): Promise<Project> {
+  const proj: Project = {
+    id: crypto.randomUUID ? crypto.randomUUID() : `proj-${Date.now()}`,
+    name,
+    slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+    created_at: new Date().toISOString(),
+  };
+  await putToStore('projects', proj);
+  return proj;
+}
+
+export async function getLocalDocuments(
+  projectId: string,
+  stage?: LifecycleStage,
+  tag?: string,
+  search?: string
+): Promise<DocumentWithParsedFrontmatter[]> {
+  const allDocs = await getAllFromStore<DocumentWithParsedFrontmatter>('documents');
+  return allDocs.filter((doc) => {
+    if (doc.project_id !== projectId) return false;
+    if (stage && doc.stage !== stage) return false;
+    if (tag && !(doc.frontmatter?.tags || []).includes(tag)) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      const matchTitle = doc.title.toLowerCase().includes(q);
+      const matchContent = doc.content_md.toLowerCase().includes(q);
+      const matchTag = (doc.frontmatter?.tags || []).some((t) => t.toLowerCase().includes(q));
+      if (!matchTitle && !matchContent && !matchTag) return false;
+    }
+    return true;
+  });
+}
+
+export async function getLocalDocument(id: string): Promise<DocumentWithParsedFrontmatter | null> {
+  const db = await openIndexedDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('documents', 'readonly');
+    const store = tx.objectStore('documents');
+    const req = store.get(id);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function saveLocalDocument(
+  docData: Partial<DocumentWithParsedFrontmatter> & { project_id: string; title: string; content_md: string; stage: LifecycleStage }
+): Promise<DocumentWithParsedFrontmatter> {
+  const id = docData.id || (crypto.randomUUID ? crypto.randomUUID() : `doc-${Date.now()}`);
+  const { frontmatter } = extractFrontmatter(docData.content_md);
+  const now = new Date().toISOString();
+
+  const doc: DocumentWithParsedFrontmatter = {
+    id,
+    project_id: docData.project_id,
+    title: docData.title,
+    stage: docData.stage,
+    archetype: docData.archetype || 'adr',
+    frontmatter_json: JSON.stringify(frontmatter),
+    content_md: docData.content_md,
+    frontmatter,
+    updated_at: now,
+  };
+
+  await putToStore('documents', doc);
+  return doc;
+}
+
+export async function deleteLocalDocument(id: string): Promise<void> {
+  await deleteFromStore('documents', id);
+}
+
+// ==========================================
+// File Export & Import (Mobile <-> PC)
+// ==========================================
+
+export interface VaultBackupFile {
+  vaultVersion: string;
+  exportedAt: string;
+  sourceDevice: string;
+  projects: Project[];
+  documents: DocumentWithParsedFrontmatter[];
+  attachments: (Attachment & { data_base64?: string })[];
+}
+
+/**
+ * Triggers a download of the current vault data as a .json file
+ */
+export async function downloadVaultBackup(isServerMode: boolean, serverUrl?: string): Promise<void> {
+  let vaultData: VaultBackupFile;
+
+  if (isServerMode) {
+    const base = serverUrl ? serverUrl.replace(/\/$/, '') : '';
+    const res = await fetch(`${base}/api/vault/export`);
+    if (!res.ok) throw new Error('Failed to export vault from server');
+    vaultData = await res.json();
+  } else {
+    const projects = await getLocalProjects();
+    const documents = await getAllFromStore<DocumentWithParsedFrontmatter>('documents');
+    const attachments = await getAllFromStore<Attachment>('attachments');
+
+    vaultData = {
+      vaultVersion: '1.0',
+      exportedAt: new Date().toISOString(),
+      sourceDevice: 'Mobile Standalone (Local Vault)',
+      projects,
+      documents,
+      attachments,
+    };
+  }
+
+  const blob = new Blob([JSON.stringify(vaultData, null, 2)], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const dateStr = new Date().toISOString().slice(0, 10);
+  a.download = `devdoc-vault-backup-${dateStr}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Imports a vault backup file into either the PC server or mobile local storage
+ */
+export async function importVaultFile(
+  file: File,
+  isServerMode: boolean,
+  serverUrl?: string
+): Promise<{ projectsImported: number; documentsImported: number }> {
+  const text = await file.text();
+  const vaultData: VaultBackupFile = JSON.parse(text);
+
+  if (!vaultData.projects || !vaultData.documents) {
+    throw new Error('Invalid vault backup format');
+  }
+
+  if (isServerMode) {
+    const base = serverUrl ? serverUrl.replace(/\/$/, '') : '';
+    const res = await fetch(`${base}/api/vault/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(vaultData),
+    });
+    const result = await res.json();
+    if (!result.success) throw new Error(result.error || 'Server import failed');
+    return result.data;
+  } else {
+    // Import into IndexedDB
+    let pCount = 0;
+    let dCount = 0;
+
+    for (const proj of vaultData.projects) {
+      await putToStore('projects', proj);
+      pCount++;
+    }
+
+    const localDocs = await getAllFromStore<DocumentWithParsedFrontmatter>('documents');
+    const localMap = new Map(localDocs.map((d) => [d.id, d]));
+
+    for (const doc of vaultData.documents) {
+      const existing = localMap.get(doc.id);
+      if (!existing || new Date(doc.updated_at).getTime() >= new Date(existing.updated_at).getTime()) {
+        await putToStore('documents', doc);
+        dCount++;
+      }
+    }
+
+    return { projectsImported: pCount, documentsImported: dCount };
+  }
+}
+
+/**
+ * Direct Wi-Fi sync between local mobile IndexedDB and remote PC server
+ */
+export async function syncLocalWithRemote(serverUrl: string): Promise<{
+  pushed: number;
+  pulled: number;
+}> {
+  const base = serverUrl.replace(/\/$/, '');
+
+  // 1. Pull changes from PC server
+  const pullRes = await fetch(`${base}/api/sync/pull`);
+  if (!pullRes.ok) throw new Error('Could not connect to PC server for sync');
+  const pullJson = await pullRes.json();
+  if (!pullJson.success) throw new Error(pullJson.error || 'Sync pull failed');
+
+  const remoteProjects: Project[] = pullJson.data.projects || [];
+  const remoteDocs: DocumentWithParsedFrontmatter[] = pullJson.data.documents || [];
+
+  // Update local IndexedDB with remote projects
+  for (const proj of remoteProjects) {
+    await putToStore('projects', proj);
+  }
+
+  const localDocs = await getAllFromStore<DocumentWithParsedFrontmatter>('documents');
+  const localMap = new Map(localDocs.map((d) => [d.id, d]));
+
+  let pulledCount = 0;
+  for (const doc of remoteDocs) {
+    const existing = localMap.get(doc.id);
+    if (!existing || new Date(doc.updated_at).getTime() > new Date(existing.updated_at).getTime()) {
+      await putToStore('documents', doc);
+      pulledCount++;
+    }
+  }
+
+  // 2. Identify newer local docs to push to PC server
+  const remoteMap = new Map(remoteDocs.map((d) => [d.id, d]));
+  const toPushDocs: DocumentWithParsedFrontmatter[] = [];
+
+  for (const localDoc of localDocs) {
+    const remote = remoteMap.get(localDoc.id);
+    if (!remote || new Date(localDoc.updated_at).getTime() > new Date(remote.updated_at).getTime()) {
+      toPushDocs.push(localDoc);
+    }
+  }
+
+  const localProjects = await getAllFromStore<Project>('projects');
+  let pushedCount = 0;
+
+  if (toPushDocs.length > 0) {
+    const pushRes = await fetch(`${base}/api/sync/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        projects: localProjects,
+        documents: toPushDocs,
+      }),
+    });
+    const pushJson = await pushRes.json();
+    if (!pushJson.success) throw new Error(pushJson.error || 'Sync push failed');
+    pushedCount = toPushDocs.length;
+  }
+
+  return { pushed: pushedCount, pulled: pulledCount };
+}

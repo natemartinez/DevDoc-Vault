@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DevDoc Vault</string>
+    <string name="title_activity_main">DevDoc Vault</string>
+    <string name="package_name">com.devdoc.vault</string>
+    <string name="custom_url_scheme">com.devdoc.vault</string>
+</resources>
