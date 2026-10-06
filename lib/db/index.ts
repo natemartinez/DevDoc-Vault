@@ -24,12 +24,28 @@ export function getDatabasePath(): string {
  * Creates the required tables (projects, documents, attachments) and performance indexes.
  */
 export function runMigrations(db: Database.Database): void {
+  // Ensure folders table exists first so documents foreign key reference is valid
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS folders (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
+  `);
+
   // Check if documents table exists and needs stage CHECK constraint migration for backlog & notes
   const docTableSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='documents'").get() as { sql: string } | undefined;
   if (docTableSql && docTableSql.sql && !docTableSql.sql.includes('backlog')) {
+    const docCols = db.prepare("PRAGMA table_info(documents)").all() as { name: string }[];
+    const hasFolderId = docCols.some((col) => col.name === 'folder_id');
+    const folderIdExpr = hasFolderId ? 'folder_id' : 'NULL AS folder_id';
+
     db.pragma('foreign_keys = OFF');
     db.transaction(() => {
       db.exec(`
+        DROP TABLE IF EXISTS documents_migrated;
         CREATE TABLE documents_migrated (
           id TEXT PRIMARY KEY,
           project_id TEXT NOT NULL,
@@ -43,7 +59,8 @@ export function runMigrations(db: Database.Database): void {
           FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
           FOREIGN KEY (folder_id) REFERENCES folders(id) ON DELETE SET NULL
         );
-        INSERT INTO documents_migrated SELECT id, project_id, folder_id, title, stage, archetype, frontmatter_json, content_md, updated_at FROM documents;
+        INSERT INTO documents_migrated (id, project_id, folder_id, title, stage, archetype, frontmatter_json, content_md, updated_at)
+        SELECT id, project_id, ${folderIdExpr}, title, stage, archetype, frontmatter_json, content_md, updated_at FROM documents;
         DROP TABLE documents;
         ALTER TABLE documents_migrated RENAME TO documents;
       `);

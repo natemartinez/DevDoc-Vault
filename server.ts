@@ -1,4 +1,12 @@
 import 'dotenv/config';
+
+// Validate Node version early to prevent native addon segmentation faults on Node < 22
+const majorVersion = parseInt(process.versions.node.split('.')[0], 10);
+if (majorVersion < 22) {
+  console.error(`\n❌ [Error] DevDoc Vault requires Node.js >= 22 (better-sqlite3 v13 requires Node 22+). Current version: ${process.version}. Please run 'nvm use 24'.\n`);
+  process.exit(1);
+}
+
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
@@ -486,7 +494,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     const ips = getNetworkIps();
     console.log(`\n======================================================`);
     console.log(`🚀 [DevDoc Vault] Server listening on:`);
@@ -498,6 +506,17 @@ async function startServer() {
     }
     console.log(`======================================================\n`);
   });
+
+  const handleShutdown = () => {
+    server.close(() => {
+      process.exit(0);
+    });
+  };
+  process.on('SIGTERM', handleShutdown);
+  process.on('SIGINT', handleShutdown);
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Fatal error starting server:', err);
+  process.exit(1);
+});
