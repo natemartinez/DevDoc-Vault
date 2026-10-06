@@ -24,6 +24,33 @@ export function getDatabasePath(): string {
  * Creates the required tables (projects, documents, attachments) and performance indexes.
  */
 export function runMigrations(db: Database.Database): void {
+  // Check if documents table exists and needs stage CHECK constraint migration for backlog & notes
+  const docTableSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='documents'").get() as { sql: string } | undefined;
+  if (docTableSql && docTableSql.sql && !docTableSql.sql.includes('backlog')) {
+    db.pragma('foreign_keys = OFF');
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE documents_migrated (
+          id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL,
+          folder_id TEXT,
+          title TEXT NOT NULL,
+          stage TEXT NOT NULL CHECK(stage IN ('architecture', 'development', 'testing', 'deployment', 'operations', 'backlog', 'notes')),
+          archetype TEXT NOT NULL,
+          frontmatter_json TEXT NOT NULL DEFAULT '{}',
+          content_md TEXT NOT NULL DEFAULT '',
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+          FOREIGN KEY (folder_id) REFERENCES folders(id) ON DELETE SET NULL
+        );
+        INSERT INTO documents_migrated SELECT id, project_id, folder_id, title, stage, archetype, frontmatter_json, content_md, updated_at FROM documents;
+        DROP TABLE documents;
+        ALTER TABLE documents_migrated RENAME TO documents;
+      `);
+    })();
+    db.pragma('foreign_keys = ON');
+  }
+
   // Execute transactional DDL batch
   db.transaction(() => {
     // 1. Projects table
@@ -32,26 +59,56 @@ export function runMigrations(db: Database.Database): void {
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         slug TEXT UNIQUE NOT NULL,
+        description TEXT DEFAULT '',
+        category TEXT DEFAULT 'active' CHECK(category IN ('active', 'backlog', 'notes')),
         created_at TEXT NOT NULL
       );
     `);
 
-    // 2. Documents table with foreign key to projects
+    // Ensure description & category columns exist for existing databases
+    const projectColumns = db.prepare("PRAGMA table_info(projects)").all() as { name: string }[];
+    if (!projectColumns.some((col) => col.name === 'description')) {
+      db.exec("ALTER TABLE projects ADD COLUMN description TEXT DEFAULT ''");
+    }
+    if (!projectColumns.some((col) => col.name === 'category')) {
+      db.exec("ALTER TABLE projects ADD COLUMN category TEXT DEFAULT 'active' CHECK(category IN ('active', 'backlog', 'notes'))");
+    }
+
+    // 2. Folders table with foreign key to projects
     db.exec(`
-      CREATE TABLE IF NOT EXISTS documents (
+      CREATE TABLE IF NOT EXISTS folders (
         id TEXT PRIMARY KEY,
         project_id TEXT NOT NULL,
-        title TEXT NOT NULL,
-        stage TEXT NOT NULL CHECK(stage IN ('architecture', 'development', 'testing', 'deployment', 'operations')),
-        archetype TEXT NOT NULL,
-        frontmatter_json TEXT NOT NULL DEFAULT '{}',
-        content_md TEXT NOT NULL DEFAULT '',
-        updated_at TEXT NOT NULL,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
         FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
       );
     `);
 
-    // 3. Attachments table with foreign key to documents
+    // 3. Documents table with foreign key to projects and folders
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS documents (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        folder_id TEXT,
+        title TEXT NOT NULL,
+        stage TEXT NOT NULL CHECK(stage IN ('architecture', 'development', 'testing', 'deployment', 'operations', 'backlog', 'notes')),
+        archetype TEXT NOT NULL,
+        frontmatter_json TEXT NOT NULL DEFAULT '{}',
+        content_md TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+        FOREIGN KEY (folder_id) REFERENCES folders(id) ON DELETE SET NULL
+      );
+    `);
+
+    // Ensure folder_id column exists for existing databases
+    const documentColumns = db.prepare("PRAGMA table_info(documents)").all() as { name: string }[];
+    if (!documentColumns.some((col) => col.name === 'folder_id')) {
+      db.exec("ALTER TABLE documents ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL");
+    }
+
+    // 4. Attachments table with foreign key to documents
     db.exec(`
       CREATE TABLE IF NOT EXISTS attachments (
         id TEXT PRIMARY KEY,
@@ -68,7 +125,10 @@ export function runMigrations(db: Database.Database): void {
     // Indexes for fast querying & join performance
     db.exec(`
       CREATE INDEX IF NOT EXISTS idx_projects_slug ON projects(slug);
+      CREATE INDEX IF NOT EXISTS idx_projects_category ON projects(category);
+      CREATE INDEX IF NOT EXISTS idx_folders_project_id ON folders(project_id);
       CREATE INDEX IF NOT EXISTS idx_documents_project_id ON documents(project_id);
+      CREATE INDEX IF NOT EXISTS idx_documents_folder_id ON documents(folder_id);
       CREATE INDEX IF NOT EXISTS idx_documents_stage ON documents(stage);
       CREATE INDEX IF NOT EXISTS idx_documents_project_stage ON documents(project_id, stage);
       CREATE INDEX IF NOT EXISTS idx_documents_updated_at ON documents(updated_at DESC);

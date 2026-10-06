@@ -9,6 +9,12 @@ import { getDb } from './lib/db';
 import {
   createProject,
   getProjects,
+  renameProject,
+  deleteProject,
+  createFolder,
+  getFoldersByProject,
+  renameFolder,
+  deleteFolder,
   getDocumentsByProject,
   getDocumentById,
   upsertDocument,
@@ -351,6 +357,46 @@ async function startServer() {
   app.post('/api/projects', async (req, res) => {
     const result = await createProject(req.body);
     res.status(result.success ? 201 : 400).json(result);
+  });
+
+  app.patch('/api/projects/:id', async (req, res) => {
+    const { id } = req.params;
+    const { name, description, category } = req.body;
+    const result = await renameProject(id, name, description, category);
+    res.status(result.success ? 200 : 400).json(result);
+  });
+
+  app.delete('/api/projects/:id', async (req, res) => {
+    const { id } = req.params;
+    const result = await deleteProject(id);
+    res.status(result.success ? 200 : 404).json(result);
+  });
+
+  // Folders
+  app.get('/api/projects/:projectId/folders', async (req, res) => {
+    const { projectId } = req.params;
+    const result = await getFoldersByProject(projectId);
+    res.status(result.success ? 200 : 500).json(result);
+  });
+
+  app.post('/api/projects/:projectId/folders', async (req, res) => {
+    const { projectId } = req.params;
+    const { name } = req.body;
+    const result = await createFolder(projectId, name);
+    res.status(result.success ? 201 : 400).json(result);
+  });
+
+  app.patch('/api/folders/:id', async (req, res) => {
+    const { id } = req.params;
+    const { name } = req.body;
+    const result = await renameFolder(id, name);
+    res.status(result.success ? 200 : 400).json(result);
+  });
+
+  app.delete('/api/folders/:id', async (req, res) => {
+    const { id } = req.params;
+    const result = await deleteFolder(id);
+    res.status(result.success ? 200 : 404).json(result);
   });
 
   // Documents

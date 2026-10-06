@@ -4,14 +4,24 @@
  */
 
 /**
- * 5 Mandatory Development Lifecycle Stages
+ * 5 Mandatory Development Lifecycle Stages + Backlog & Notes Workspaces
  */
 export type LifecycleStage =
   | 'architecture' // ADRs, System Topologies, RFCs, C4 Models
   | 'development'  // API Contracts, Module Specs, Env setups, Data Models
   | 'testing'      // Test Strategies, QA Checklists, Load Test Specs, E2E Plans
   | 'deployment'   // Release Runbooks, Migrations, Rollback Procedures, Infra Provisioning
-  | 'operations';  // Postmortems, Incident Playbooks, SLA/SLO Specs, On-call Guides
+  | 'operations'   // Postmortems, Incident Playbooks, SLA/SLO Specs, On-call Guides
+  | 'backlog'      // Roadmaps, Epics, Feature Backlog, User Stories
+  | 'notes';       // Engineering Scratchpads, Meeting Notes, Quick References
+
+export const CORE_LIFECYCLE_STAGES: readonly LifecycleStage[] = [
+  'architecture',
+  'development',
+  'testing',
+  'deployment',
+  'operations',
+] as const;
 
 export const LIFECYCLE_STAGES: readonly LifecycleStage[] = [
   'architecture',
@@ -19,6 +29,8 @@ export const LIFECYCLE_STAGES: readonly LifecycleStage[] = [
   'testing',
   'deployment',
   'operations',
+  'backlog',
+  'notes',
 ] as const;
 
 export interface LifecycleStageMetadata {
@@ -59,6 +71,18 @@ export const LIFECYCLE_STAGE_CONFIG: Record<LifecycleStage, LifecycleStageMetada
     description: 'Incident postmortems, triage runbooks, SLO specs, and playbooks',
     defaultArchetypes: ['postmortem', 'incident_playbook', 'sla_slo_spec', 'oncall_guide'],
   },
+  backlog: {
+    id: 'backlog',
+    label: 'Backlog',
+    description: 'Roadmaps, feature backlog, epics, and unprioritized ideas',
+    defaultArchetypes: ['backlog_item', 'feature_request', 'roadmap_epic'],
+  },
+  notes: {
+    id: 'notes',
+    label: 'Notes',
+    description: 'Engineering scratchpads, meeting notes, research, and quick references',
+    defaultArchetypes: ['general_note', 'meeting_notes', 'research_scratchpad'],
+  },
 };
 
 /**
@@ -69,6 +93,8 @@ export type DevelopmentArchetype = 'api_contract' | 'module_spec' | 'env_setup' 
 export type TestingArchetype = 'test_strategy' | 'qa_checklist' | 'load_test_spec' | 'e2e_plan';
 export type DeploymentArchetype = 'release_runbook' | 'migration_guide' | 'rollback_procedure' | 'infra_provisioning';
 export type OperationsArchetype = 'postmortem' | 'incident_playbook' | 'sla_slo_spec' | 'oncall_guide';
+export type BacklogArchetype = 'backlog_item' | 'feature_request' | 'roadmap_epic';
+export type NotesArchetype = 'general_note' | 'meeting_notes' | 'research_scratchpad';
 
 export type Archetype =
   | ArchitectureArchetype
@@ -76,7 +102,14 @@ export type Archetype =
   | TestingArchetype
   | DeploymentArchetype
   | OperationsArchetype
+  | BacklogArchetype
+  | NotesArchetype
   | (string & {});
+
+/**
+ * Project Categories
+ */
+export type ProjectCategory = 'active' | 'backlog' | 'notes';
 
 /**
  * Database Models
@@ -85,6 +118,15 @@ export interface Project {
   id: string;
   name: string;
   slug: string;
+  description?: string;
+  category?: ProjectCategory;
+  created_at: string; // ISO 8601 string
+}
+
+export interface Folder {
+  id: string;
+  project_id: string;
+  name: string;
   created_at: string; // ISO 8601 string
 }
 
@@ -103,6 +145,7 @@ export interface DocumentFrontmatter {
 export interface Document {
   id: string;
   project_id: string;
+  folder_id?: string | null;
   title: string;
   stage: LifecycleStage;
   archetype: Archetype;
@@ -133,11 +176,19 @@ export interface Attachment {
 export interface CreateProjectInput {
   name: string;
   slug?: string;
+  description?: string;
+  category?: ProjectCategory;
+}
+
+export interface CreateFolderInput {
+  project_id: string;
+  name: string;
 }
 
 export interface UpsertDocumentInput {
   id?: string;
   project_id: string;
+  folder_id?: string | null;
   title: string;
   stage: LifecycleStage;
   archetype?: Archetype;

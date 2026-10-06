@@ -16,6 +16,7 @@ import {
   ChevronUp,
   Sparkles,
   Plus,
+  FolderTree,
 } from 'lucide-react';
 
 export interface SnippetOption {
@@ -78,6 +79,19 @@ export const SnippetCarousel: React.FC<SnippetCarouselProps> = ({
       selectOffsetStart: 23,
       selectOffsetEnd: 175,
       isMermaid: true,
+    },
+    {
+      id: 'folder-tree',
+      title: 'Directory Tree',
+      category: 'Architecture',
+      description: 'Hierarchical codebase folder and module layout',
+      icon: FolderTree,
+      colorClass: 'text-emerald-600 dark:text-emerald-400',
+      bgClass: 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60',
+      badgeClass: 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300',
+      snippet: '```text\nproject-root/\n├── app/                  # Routing & server entry points\n├── src/\n│   ├── components/       # Presentation UI & editors\n│   ├── lib/              # Client state, storage, & API clients\n│   └── types/            # TypeScript domain contracts\n├── lib/                  # Shared persistence & core utilities\n├── tests/                # Automated verification suites\n└── config/               # Build & runtime configurations\n```',
+      selectOffsetStart: 8,
+      selectOffsetEnd: 410,
     },
     {
       id: 'masked-env',

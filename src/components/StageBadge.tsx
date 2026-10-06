@@ -39,6 +39,18 @@ const STAGE_STYLES: Record<LifecycleStage, { bg: string; text: string; border: s
     border: 'border-rose-200 dark:border-rose-800/60',
     dot: 'bg-rose-500',
   },
+  backlog: {
+    bg: 'bg-orange-50 dark:bg-orange-950/40',
+    text: 'text-orange-700 dark:text-orange-300',
+    border: 'border-orange-200 dark:border-orange-800/60',
+    dot: 'bg-orange-500',
+  },
+  notes: {
+    bg: 'bg-teal-50 dark:bg-teal-950/40',
+    text: 'text-teal-700 dark:text-teal-300',
+    border: 'border-teal-200 dark:border-teal-800/60',
+    dot: 'bg-teal-500',
+  },
 };
 
 export const StageBadge: React.FC<StageBadgeProps> = ({

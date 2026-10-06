@@ -6,6 +6,7 @@ import type {
   Attachment,
   Document,
   DocumentWithParsedFrontmatter,
+  Folder,
   Project,
   ServerActionResult,
 } from '@/types/vault';
@@ -16,12 +17,14 @@ export interface VaultExportData {
   exportedAt: string;
   sourceDevice: string;
   projects: Project[];
+  folders?: Folder[];
   documents: DocumentWithParsedFrontmatter[];
   attachments: (Attachment & { data_base64?: string })[];
 }
 
 export interface SyncPushPayload {
   projects?: Project[];
+  folders?: Folder[];
   documents?: Document[];
   attachments?: (Attachment & { data_base64?: string })[];
 }
@@ -29,6 +32,7 @@ export interface SyncPushPayload {
 export interface SyncPullResult {
   lastSyncTimestamp: string;
   projects: Project[];
+  folders: Folder[];
   documents: DocumentWithParsedFrontmatter[];
 }
 
@@ -45,6 +49,7 @@ export async function exportFullVault(sourceDevice: string = 'PC'): Promise<Vaul
   const db = getDb();
 
   const projects = db.prepare('SELECT * FROM projects ORDER BY name ASC').all() as Project[];
+  const folders = db.prepare('SELECT * FROM folders ORDER BY name ASC').all() as Folder[];
   const rawDocs = db.prepare('SELECT * FROM documents ORDER BY updated_at DESC').all() as Document[];
   const rawAttachments = db.prepare('SELECT * FROM attachments').all() as Attachment[];
 
@@ -81,6 +86,7 @@ export async function exportFullVault(sourceDevice: string = 'PC'): Promise<Vaul
     exportedAt: new Date().toISOString(),
     sourceDevice,
     projects,
+    folders,
     documents,
     attachments: attachmentsWithData,
   };
@@ -112,32 +118,60 @@ export async function importVaultBundle(
       // 1. Merge Projects
       const checkProjectStmt = db.prepare('SELECT id FROM projects WHERE id = ?');
       const insertProjectStmt = db.prepare(
-        'INSERT INTO projects (id, name, slug, created_at) VALUES (?, ?, ?, ?)'
+        'INSERT INTO projects (id, name, slug, description, category, created_at) VALUES (?, ?, ?, ?, ?, ?)'
       );
       const updateProjectStmt = db.prepare(
-        'UPDATE projects SET name = ?, slug = ? WHERE id = ?'
+        'UPDATE projects SET name = ?, slug = ?, description = ?, category = ? WHERE id = ?'
       );
 
       for (const proj of vaultData.projects) {
         if (!proj.id || !proj.name) continue;
         const exists = checkProjectStmt.get(proj.id);
+        const desc = proj.description || '';
+        const cat = proj.category || 'active';
         if (exists) {
-          updateProjectStmt.run(proj.name, proj.slug, proj.id);
+          updateProjectStmt.run(proj.name, proj.slug, desc, cat, proj.id);
         } else {
-          insertProjectStmt.run(proj.id, proj.name, proj.slug, proj.created_at || new Date().toISOString());
+          insertProjectStmt.run(proj.id, proj.name, proj.slug, desc, cat, proj.created_at || new Date().toISOString());
         }
         projectsImported++;
+      }
+
+      // 1b. Merge Folders
+      if (Array.isArray(vaultData.folders)) {
+        const checkFolderStmt = db.prepare('SELECT id FROM folders WHERE id = ?');
+        const insertFolderStmt = db.prepare(
+          'INSERT INTO folders (id, project_id, name, created_at) VALUES (?, ?, ?, ?)'
+        );
+        const updateFolderStmt = db.prepare(
+          'UPDATE folders SET name = ? WHERE id = ?'
+        );
+
+        for (const folder of vaultData.folders) {
+          if (!folder.id || !folder.project_id || !folder.name) continue;
+          const exists = checkFolderStmt.get(folder.id);
+          if (exists) {
+            updateFolderStmt.run(folder.name, folder.id);
+          } else {
+            insertFolderStmt.run(
+              folder.id,
+              folder.project_id,
+              folder.name,
+              folder.created_at || new Date().toISOString()
+            );
+          }
+        }
       }
 
       // 2. Merge Documents with updated_at conflict resolution
       const checkDocStmt = db.prepare('SELECT id, updated_at FROM documents WHERE id = ?');
       const insertDocStmt = db.prepare(`
-        INSERT INTO documents (id, project_id, title, stage, archetype, frontmatter_json, content_md, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO documents (id, project_id, folder_id, title, stage, archetype, frontmatter_json, content_md, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       const updateDocStmt = db.prepare(`
         UPDATE documents
-        SET project_id = ?, title = ?, stage = ?, archetype = ?, frontmatter_json = ?, content_md = ?, updated_at = ?
+        SET project_id = ?, folder_id = ?, title = ?, stage = ?, archetype = ?, frontmatter_json = ?, content_md = ?, updated_at = ?
         WHERE id = ?
       `);
 
@@ -146,6 +180,7 @@ export async function importVaultBundle(
 
         const existing = checkDocStmt.get(doc.id) as { id: string; updated_at: string } | undefined;
         const incomingUpdatedAt = doc.updated_at || new Date().toISOString();
+        const incomingFolderId = doc.folder_id || null;
 
         if (existing) {
           // Compare timestamps: incoming wins if equal or newer
@@ -154,6 +189,7 @@ export async function importVaultBundle(
           if (incomingTime >= existingTime) {
             updateDocStmt.run(
               doc.project_id,
+              incomingFolderId,
               doc.title,
               doc.stage,
               doc.archetype,
@@ -168,6 +204,7 @@ export async function importVaultBundle(
           insertDocStmt.run(
             doc.id,
             doc.project_id,
+            incomingFolderId,
             doc.title,
             doc.stage,
             doc.archetype,
@@ -242,6 +279,7 @@ export async function processSyncPush(payload: SyncPushPayload): Promise<ServerA
     exportedAt: new Date().toISOString(),
     sourceDevice: 'Mobile Client (Push)',
     projects: payload.projects || [],
+    folders: payload.folders || [],
     documents: (payload.documents || []).map((d) => ({
       ...d,
       frontmatter: extractFrontmatter(d.content_md).frontmatter,
@@ -251,7 +289,7 @@ export async function processSyncPush(payload: SyncPushPayload): Promise<ServerA
 }
 
 /**
- * Sync pull: Returns projects and documents updated after \`sinceTimestamp\`
+ * Sync pull: Returns projects and documents updated after `sinceTimestamp`
  */
 export async function getSyncPull(sinceTimestamp?: string): Promise<ServerActionResult<SyncPullResult>> {
   try {
@@ -275,12 +313,14 @@ export async function getSyncPull(sinceTimestamp?: string): Promise<ServerAction
     }
 
     const projects = db.prepare('SELECT * FROM projects ORDER BY name ASC').all() as Project[];
+    const folders = db.prepare('SELECT * FROM folders ORDER BY name ASC').all() as Folder[];
 
     return {
       success: true,
       data: {
         lastSyncTimestamp: new Date().toISOString(),
         projects,
+        folders,
         documents,
       },
     };

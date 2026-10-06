@@ -1,1 +1,42 @@
 @import "tailwindcss";
+
+/* Custom scrollbars for editor & preview horizontal/vertical navigation */
+.editor-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(161, 161, 170, 0.45) transparent;
+}
+
+.dark .editor-scrollbar {
+  scrollbar-color: rgba(113, 113, 122, 0.45) transparent;
+}
+
+.editor-scrollbar::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+
+.editor-scrollbar::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.03);
+  border-radius: 4px;
+}
+
+.dark .editor-scrollbar::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.editor-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(161, 161, 170, 0.45);
+  border-radius: 9999px;
+}
+
+.editor-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(99, 102, 241, 0.7);
+}
+
+.dark .editor-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.45);
+}
+
+.dark .editor-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(129, 140, 248, 0.7);
+}

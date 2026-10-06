@@ -1,8 +1,11 @@
 import type {
+  CreateFolderInput,
   CreateProjectInput,
   DocumentWithParsedFrontmatter,
+  Folder,
   LifecycleStage,
   Project,
+  ProjectCategory,
   ServerActionResult,
   UploadAttachmentResult,
   UpsertDocumentInput,
@@ -10,6 +13,16 @@ import type {
 import {
   getLocalProjects,
   createLocalProject,
+  renameLocalProject,
+  saveLocalProject,
+  deleteLocalProject,
+  syncServerProjectsToLocal,
+  syncServerFoldersToLocal,
+  syncServerDocumentsToLocal,
+  getLocalFolders,
+  createLocalFolder,
+  renameLocalFolder,
+  deleteLocalFolder,
   getLocalDocuments,
   getLocalDocument,
   saveLocalDocument,
@@ -117,11 +130,21 @@ export async function fetchProjects(): Promise<Project[]> {
 
   try {
     const res = await fetch(apiUrl('/api/projects'));
+    if (!res.ok) {
+      throw new Error(`Server returned HTTP ${res.status}`);
+    }
     const json: ServerActionResult<Project[]> = await res.json();
     if (!json.success || !json.data) {
       throw new Error(json.error || 'Failed to fetch projects');
     }
-    return json.data;
+    const serverProjects = json.data;
+
+    // Synchronize server projects into local IndexedDB so local mirror is never stale
+    syncServerProjectsToLocal(serverProjects).catch((syncErr) => {
+      console.warn('Background sync of server projects to local failed:', syncErr);
+    });
+
+    return serverProjects;
   } catch (err) {
     // If server unreachable, gracefully fallback to local
     console.warn('Server fetchProjects failed, falling back to local storage:', err);
@@ -130,23 +153,211 @@ export async function fetchProjects(): Promise<Project[]> {
 }
 
 export async function createProjectApi(data: CreateProjectInput): Promise<Project> {
+  let project: Project;
+
   if (getStorageMode() === 'local') {
-    return createLocalProject(data.name);
+    project = await createLocalProject(data.name, data.description, data.category);
+  } else {
+    try {
+      const res = await fetch(apiUrl('/api/projects'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) {
+        throw new Error(`Server returned HTTP ${res.status}`);
+      }
+      const json: ServerActionResult<Project> = await res.json();
+      if (!json.success || !json.data) {
+        throw new Error(json.error || 'Failed to create project');
+      }
+      project = json.data;
+    } catch (err) {
+      console.warn('Server createProject failed, falling back to local storage:', err);
+      project = await createLocalProject(data.name, data.description, data.category);
+    }
+  }
+
+  // Ensure mirrored to local IndexedDB
+  try {
+    await saveLocalProject(project);
+  } catch (err) {
+    console.warn('Failed to mirror project to local storage:', err);
+  }
+
+  return project;
+}
+
+export async function renameProjectApi(
+  id: string,
+  name: string,
+  description?: string,
+  category?: ProjectCategory
+): Promise<Project> {
+  let project: Project;
+
+  if (getStorageMode() === 'local') {
+    project = await renameLocalProject(id, name, description, category);
+  } else {
+    try {
+      const res = await fetch(apiUrl(`/api/projects/${encodeURIComponent(id)}`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description, category }),
+      });
+      if (!res.ok) {
+        throw new Error(`Server returned HTTP ${res.status}`);
+      }
+      const json: ServerActionResult<Project> = await res.json();
+      if (!json.success || !json.data) {
+        throw new Error(json.error || 'Failed to rename project');
+      }
+      project = json.data;
+    } catch (err) {
+      console.warn('Server renameProject failed, falling back to local storage:', err);
+      project = await renameLocalProject(id, name, description, category);
+    }
+  }
+
+  // Ensure mirrored to local IndexedDB
+  try {
+    await saveLocalProject(project);
+  } catch (err) {
+    console.warn('Failed to mirror renamed project to local storage:', err);
+  }
+
+  return project;
+}
+
+export async function deleteProjectApi(id: string): Promise<void> {
+  // 1. Always delete from local IndexedDB first
+  try {
+    await deleteLocalProject(id);
+  } catch (err) {
+    console.warn('Failed to delete project from local IndexedDB:', err);
+  }
+
+  // 2. If in server mode, delete from server and THROW if server fails!
+  if (getStorageMode() !== 'local') {
+    const res = await fetch(apiUrl(`/api/projects/${encodeURIComponent(id)}`), {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      let errorMsg = `Server error ${res.status}`;
+      try {
+        const json = await res.json();
+        if (json.error) errorMsg = json.error;
+      } catch {
+        // ignore
+      }
+      throw new Error(errorMsg);
+    }
+    const json: ServerActionResult<{ id: string; deleted: boolean }> = await res.json();
+    if (!json.success) {
+      throw new Error(json.error || 'Failed to delete project from server');
+    }
+  }
+}
+
+// ==========================================
+// Folder APIs
+// ==========================================
+
+export async function fetchFolders(projectId: string): Promise<Folder[]> {
+  if (getStorageMode() === 'local') {
+    return getLocalFolders(projectId);
   }
 
   try {
-    const res = await fetch(apiUrl('/api/projects'), {
+    const res = await fetch(apiUrl(`/api/projects/${encodeURIComponent(projectId)}/folders`));
+    if (!res.ok) {
+      throw new Error(`Server returned HTTP ${res.status}`);
+    }
+    const json: ServerActionResult<Folder[]> = await res.json();
+    if (!json.success || !json.data) {
+      throw new Error(json.error || 'Failed to fetch folders');
+    }
+    const folders = json.data;
+
+    syncServerFoldersToLocal(projectId, folders).catch((err) => {
+      console.warn('Background sync of server folders failed:', err);
+    });
+
+    return folders;
+  } catch (err) {
+    console.warn('Server fetchFolders failed, falling back to local storage:', err);
+    return getLocalFolders(projectId);
+  }
+}
+
+export async function createFolderApi(data: CreateFolderInput): Promise<Folder> {
+  if (getStorageMode() === 'local') {
+    return createLocalFolder(data.project_id, data.name);
+  }
+
+  try {
+    const res = await fetch(apiUrl(`/api/projects/${encodeURIComponent(data.project_id)}/folders`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
+      body: JSON.stringify({ name: data.name }),
     });
-    const json: ServerActionResult<Project> = await res.json();
+    if (!res.ok) {
+      throw new Error(`Server returned HTTP ${res.status}`);
+    }
+    const json: ServerActionResult<Folder> = await res.json();
     if (!json.success || !json.data) {
-      throw new Error(json.error || 'Failed to create project');
+      throw new Error(json.error || 'Failed to create folder');
     }
     return json.data;
   } catch {
-    return createLocalProject(data.name);
+    return createLocalFolder(data.project_id, data.name);
+  }
+}
+
+export async function renameFolderApi(id: string, name: string): Promise<Folder> {
+  if (getStorageMode() === 'local') {
+    return renameLocalFolder(id, name);
+  }
+
+  try {
+    const res = await fetch(apiUrl(`/api/folders/${encodeURIComponent(id)}`), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    if (!res.ok) {
+      throw new Error(`Server returned HTTP ${res.status}`);
+    }
+    const json: ServerActionResult<Folder> = await res.json();
+    if (!json.success || !json.data) {
+      throw new Error(json.error || 'Failed to rename folder');
+    }
+    return json.data;
+  } catch (err) {
+    console.warn('Server renameFolder failed, falling back to local storage:', err);
+    return renameLocalFolder(id, name);
+  }
+}
+
+export async function deleteFolderApi(id: string): Promise<void> {
+  // Always delete locally first
+  try {
+    await deleteLocalFolder(id);
+  } catch (err) {
+    console.warn('Failed to delete folder from local IndexedDB:', err);
+  }
+
+  if (getStorageMode() !== 'local') {
+    const res = await fetch(apiUrl(`/api/folders/${encodeURIComponent(id)}`), {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      throw new Error(`Server returned HTTP ${res.status}`);
+    }
+    const json: ServerActionResult<{ id: string; deleted: boolean }> = await res.json();
+    if (!json.success) {
+      throw new Error(json.error || 'Failed to delete folder');
+    }
   }
 }
 
@@ -176,12 +387,23 @@ export async function fetchDocuments(
       : `/api/projects/${encodeURIComponent(projectId)}/documents`;
 
     const res = await fetch(apiUrl(endpoint));
+    if (!res.ok) {
+      throw new Error(`Server returned HTTP ${res.status}`);
+    }
     const json: ServerActionResult<DocumentWithParsedFrontmatter[]> = await res.json();
     if (!json.success || !json.data) {
       throw new Error(json.error || 'Failed to fetch documents');
     }
+
+    if (!stage && !tag && !search) {
+      syncServerDocumentsToLocal(projectId, json.data).catch((err) => {
+        console.warn('Background sync of server documents failed:', err);
+      });
+    }
+
     return json.data;
-  } catch {
+  } catch (err) {
+    console.warn('Server fetchDocuments failed, falling back to local storage:', err);
     return getLocalDocuments(projectId, stage, tag, search);
   }
 }
@@ -236,46 +458,63 @@ export async function fetchDocument(id: string): Promise<DocumentWithParsedFront
 export async function saveDocumentApi(
   data: UpsertDocumentInput
 ): Promise<DocumentWithParsedFrontmatter> {
+  let doc: DocumentWithParsedFrontmatter;
+
   if (getStorageMode() === 'local') {
-    return saveLocalDocument(data);
+    doc = await saveLocalDocument(data);
+  } else {
+    try {
+      const res = await fetch(apiUrl('/api/documents'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) {
+        throw new Error(`Server returned HTTP ${res.status}`);
+      }
+      const json: ServerActionResult<DocumentWithParsedFrontmatter> = await res.json();
+      if (!json.success || !json.data) {
+        throw new Error(json.error || 'Failed to save document');
+      }
+      doc = json.data;
+    } catch (err) {
+      console.warn('Server saveDocument failed, falling back to local storage:', err);
+      doc = await saveLocalDocument(data);
+    }
   }
 
+  // Ensure mirrored to local IndexedDB
   try {
-    const res = await fetch(apiUrl('/api/documents'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    });
-    const json: ServerActionResult<DocumentWithParsedFrontmatter> = await res.json();
-    if (!json.success || !json.data) {
-      throw new Error(json.error || 'Failed to save document');
-    }
-    return json.data;
-  } catch {
-    // If remote save fails, save locally
-    return saveLocalDocument(data);
+    await saveLocalDocument(doc);
+  } catch (err) {
+    console.warn('Failed to mirror document to local storage:', err);
   }
+
+  return doc;
 }
 
 export async function deleteDocumentApi(id: string): Promise<boolean> {
-  if (getStorageMode() === 'local') {
+  // Always delete locally first
+  try {
     await deleteLocalDocument(id);
-    return true;
+  } catch (err) {
+    console.warn('Failed to delete document from local IndexedDB:', err);
   }
 
-  try {
+  if (getStorageMode() !== 'local') {
     const res = await fetch(apiUrl(`/api/documents/${encodeURIComponent(id)}`), {
       method: 'DELETE',
     });
+    if (!res.ok) {
+      throw new Error(`Server returned HTTP ${res.status}`);
+    }
     const json: ServerActionResult<{ id: string; deleted: boolean }> = await res.json();
     if (!json.success) {
       throw new Error(json.error || 'Failed to delete document');
     }
-    return true;
-  } catch {
-    await deleteLocalDocument(id);
-    return true;
   }
+
+  return true;
 }
 
 // ==========================================

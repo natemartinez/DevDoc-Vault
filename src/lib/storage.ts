@@ -7,13 +7,15 @@
 import type {
   Attachment,
   DocumentWithParsedFrontmatter,
+  Folder,
   Project,
+  ProjectCategory,
   LifecycleStage,
 } from '@/types/vault';
 import { extractFrontmatter } from './frontmatter';
 
 const DB_NAME = 'DevDocVaultOffline';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 /**
  * Open or upgrade the client-side IndexedDB
@@ -24,13 +26,25 @@ function openIndexedDB(): Promise<IDBDatabase> {
 
     request.onupgradeneeded = (event) => {
       const db = (event.target as IDBOpenDBRequest).result;
+      const tx = (event.target as IDBOpenDBRequest).transaction;
+
       if (!db.objectStoreNames.contains('projects')) {
         db.createObjectStore('projects', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('folders')) {
+        const folderStore = db.createObjectStore('folders', { keyPath: 'id' });
+        folderStore.createIndex('project_id', 'project_id', { unique: false });
       }
       if (!db.objectStoreNames.contains('documents')) {
         const docStore = db.createObjectStore('documents', { keyPath: 'id' });
         docStore.createIndex('project_id', 'project_id', { unique: false });
         docStore.createIndex('updated_at', 'updated_at', { unique: false });
+        docStore.createIndex('folder_id', 'folder_id', { unique: false });
+      } else if (tx) {
+        const docStore = tx.objectStore('documents');
+        if (!docStore.indexNames.contains('folder_id')) {
+          docStore.createIndex('folder_id', 'folder_id', { unique: false });
+        }
       }
       if (!db.objectStoreNames.contains('attachments')) {
         const attStore = db.createObjectStore('attachments', { keyPath: 'id' });
@@ -97,6 +111,8 @@ export async function getLocalProjects(): Promise<Project[]> {
       id: 'default-mobile-project',
       name: 'Mobile Engineering Vault',
       slug: 'mobile-engineering-vault',
+      description: 'Local-first offline engineering vault for mobile and edge workflows.',
+      category: 'active',
       created_at: new Date().toISOString(),
     };
     await putToStore('projects', defaultProj);
@@ -105,6 +121,7 @@ export async function getLocalProjects(): Promise<Project[]> {
     const defaultDoc: DocumentWithParsedFrontmatter = {
       id: 'welcome-mobile-doc',
       project_id: defaultProj.id,
+      folder_id: null,
       title: 'Welcome to DevDoc Vault Mobile',
       stage: 'architecture' as LifecycleStage,
       archetype: 'adr',
@@ -150,16 +167,169 @@ You are running DevDoc Vault directly on your mobile device!
   return projects;
 }
 
-export async function createLocalProject(name: string): Promise<Project> {
+export async function createLocalProject(name: string, description?: string, category?: ProjectCategory): Promise<Project> {
   const proj: Project = {
     id: crypto.randomUUID ? crypto.randomUUID() : `proj-${Date.now()}`,
-    name,
+    name: name.trim(),
     slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+    description: description?.trim() || '',
+    category: category || 'active',
     created_at: new Date().toISOString(),
   };
   await putToStore('projects', proj);
   return proj;
 }
+
+export async function renameLocalProject(
+  id: string,
+  name: string,
+  description?: string,
+  category?: ProjectCategory
+): Promise<Project> {
+  const projects = await getAllFromStore<Project>('projects');
+  const existing = projects.find((p) => p.id === id);
+  if (!existing) {
+    throw new Error(`Project not found with ID: ${id}`);
+  }
+  const updated: Project = {
+    ...existing,
+    name: name.trim(),
+    slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+    ...(description !== undefined ? { description: description.trim() } : {}),
+    ...(category !== undefined ? { category } : {}),
+  };
+  await putToStore('projects', updated);
+  return updated;
+}
+
+export async function saveLocalProject(project: Project): Promise<void> {
+  await putToStore('projects', project);
+}
+
+export async function deleteLocalProject(id: string): Promise<void> {
+  await deleteFromStore('projects', id);
+  const allFolders = await getAllFromStore<Folder>('folders');
+  for (const folder of allFolders) {
+    if (folder.project_id === id) {
+      await deleteFromStore('folders', folder.id);
+    }
+  }
+  const allDocs = await getAllFromStore<DocumentWithParsedFrontmatter>('documents');
+  for (const doc of allDocs) {
+    if (doc.project_id === id) {
+      await deleteFromStore('documents', doc.id);
+    }
+  }
+}
+
+export async function syncServerProjectsToLocal(serverProjects: Project[]): Promise<void> {
+  const localProjects = await getAllFromStore<Project>('projects');
+  const serverIds = new Set(serverProjects.map((p) => p.id));
+
+  // Remove local projects that no longer exist on the server
+  for (const lp of localProjects) {
+    if (!serverIds.has(lp.id)) {
+      await deleteLocalProject(lp.id);
+    }
+  }
+
+  // Save/update server projects to local store
+  for (const sp of serverProjects) {
+    await putToStore('projects', sp);
+  }
+}
+
+export async function syncServerFoldersToLocal(projectId: string, serverFolders: Folder[]): Promise<void> {
+  const localFolders = await getLocalFolders(projectId);
+  const serverIds = new Set(serverFolders.map((f) => f.id));
+
+  // Remove local folders that were deleted on the server
+  for (const lf of localFolders) {
+    if (!serverIds.has(lf.id)) {
+      await deleteFromStore('folders', lf.id);
+    }
+  }
+
+  // Save/update server folders to local store
+  for (const sf of serverFolders) {
+    await putToStore('folders', sf);
+  }
+}
+
+export async function syncServerDocumentsToLocal(
+  projectId: string,
+  serverDocs: DocumentWithParsedFrontmatter[]
+): Promise<void> {
+  const localDocs = await getLocalDocuments(projectId);
+  const serverIds = new Set(serverDocs.map((d) => d.id));
+
+  // Remove local docs that were deleted on the server
+  for (const ld of localDocs) {
+    if (!serverIds.has(ld.id)) {
+      await deleteFromStore('documents', ld.id);
+    }
+  }
+
+  // Save/update server docs to local store
+  for (const sd of serverDocs) {
+    await putToStore('documents', sd);
+  }
+}
+
+// ==========================================
+// Offline Folder CRUD operations
+// ==========================================
+
+export async function getLocalFolders(projectId: string): Promise<Folder[]> {
+  const allFolders = await getAllFromStore<Folder>('folders');
+  return allFolders
+    .filter((f) => f.project_id === projectId)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function createLocalFolder(projectId: string, name: string): Promise<Folder> {
+  const folder: Folder = {
+    id: crypto.randomUUID ? crypto.randomUUID() : `folder-${Date.now()}`,
+    project_id: projectId,
+    name: name.trim(),
+    created_at: new Date().toISOString(),
+  };
+  await putToStore('folders', folder);
+  return folder;
+}
+
+export async function renameLocalFolder(id: string, name: string): Promise<Folder> {
+  const folders = await getAllFromStore<Folder>('folders');
+  const existing = folders.find((f) => f.id === id);
+  if (!existing) {
+    throw new Error(`Folder not found with ID: ${id}`);
+  }
+  const updated: Folder = {
+    ...existing,
+    name: name.trim(),
+  };
+  await putToStore('folders', updated);
+  return updated;
+}
+
+export async function deleteLocalFolder(id: string): Promise<void> {
+  // Safe unlinking: unassign documents in this folder rather than deleting them
+  const allDocs = await getAllFromStore<DocumentWithParsedFrontmatter>('documents');
+  for (const doc of allDocs) {
+    if (doc.folder_id === id) {
+      const updated: DocumentWithParsedFrontmatter = {
+        ...doc,
+        folder_id: null,
+      };
+      await putToStore('documents', updated);
+    }
+  }
+  await deleteFromStore('folders', id);
+}
+
+// ==========================================
+// Offline Document CRUD operations
+// ==========================================
 
 export async function getLocalDocuments(
   projectId: string,
@@ -204,6 +374,7 @@ export async function saveLocalDocument(
   const doc: DocumentWithParsedFrontmatter = {
     id,
     project_id: docData.project_id,
+    folder_id: docData.folder_id !== undefined ? docData.folder_id : null,
     title: docData.title,
     stage: docData.stage,
     archetype: docData.archetype || 'adr',
@@ -230,6 +401,7 @@ export interface VaultBackupFile {
   exportedAt: string;
   sourceDevice: string;
   projects: Project[];
+  folders?: Folder[];
   documents: DocumentWithParsedFrontmatter[];
   attachments: (Attachment & { data_base64?: string })[];
 }
@@ -247,6 +419,7 @@ export async function downloadVaultBackup(isServerMode: boolean, serverUrl?: str
     vaultData = await res.json();
   } else {
     const projects = await getLocalProjects();
+    const folders = await getAllFromStore<Folder>('folders');
     const documents = await getAllFromStore<DocumentWithParsedFrontmatter>('documents');
     const attachments = await getAllFromStore<Attachment>('attachments');
 
@@ -255,6 +428,7 @@ export async function downloadVaultBackup(isServerMode: boolean, serverUrl?: str
       exportedAt: new Date().toISOString(),
       sourceDevice: 'Mobile Standalone (Local Vault)',
       projects,
+      folders,
       documents,
       attachments,
     };
@@ -309,6 +483,12 @@ export async function importVaultFile(
       pCount++;
     }
 
+    if (vaultData.folders) {
+      for (const folder of vaultData.folders) {
+        await putToStore('folders', folder);
+      }
+    }
+
     const localDocs = await getAllFromStore<DocumentWithParsedFrontmatter>('documents');
     const localMap = new Map(localDocs.map((d) => [d.id, d]));
 
@@ -340,11 +520,31 @@ export async function syncLocalWithRemote(serverUrl: string): Promise<{
   if (!pullJson.success) throw new Error(pullJson.error || 'Sync pull failed');
 
   const remoteProjects: Project[] = pullJson.data.projects || [];
+  const remoteFolders: Folder[] = pullJson.data.folders || [];
   const remoteDocs: DocumentWithParsedFrontmatter[] = pullJson.data.documents || [];
 
-  // Update local IndexedDB with remote projects
+  // Update local IndexedDB with remote projects, removing projects deleted remotely
+  const remoteProjIds = new Set(remoteProjects.map((p) => p.id));
+  const currentLocalProjects = await getAllFromStore<Project>('projects');
+  for (const lp of currentLocalProjects) {
+    if (!remoteProjIds.has(lp.id)) {
+      await deleteLocalProject(lp.id);
+    }
+  }
   for (const proj of remoteProjects) {
     await putToStore('projects', proj);
+  }
+
+  // Update local folders, removing folders deleted remotely
+  const remoteFolderIds = new Set(remoteFolders.map((f) => f.id));
+  const currentLocalFolders = await getAllFromStore<Folder>('folders');
+  for (const lf of currentLocalFolders) {
+    if (!remoteFolderIds.has(lf.id)) {
+      await deleteFromStore('folders', lf.id);
+    }
+  }
+  for (const folder of remoteFolders) {
+    await putToStore('folders', folder);
   }
 
   const localDocs = await getAllFromStore<DocumentWithParsedFrontmatter>('documents');
@@ -371,6 +571,7 @@ export async function syncLocalWithRemote(serverUrl: string): Promise<{
   }
 
   const localProjects = await getAllFromStore<Project>('projects');
+  const localFolders = await getAllFromStore<Folder>('folders');
   let pushedCount = 0;
 
   if (toPushDocs.length > 0) {
@@ -379,6 +580,7 @@ export async function syncLocalWithRemote(serverUrl: string): Promise<{
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         projects: localProjects,
+        folders: localFolders,
         documents: toPushDocs,
       }),
     });

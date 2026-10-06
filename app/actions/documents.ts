@@ -1,15 +1,20 @@
 'use server';
 
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { getDb } from '@/lib/db';
 import type {
   Archetype,
   CreateProjectInput,
+  Folder,
+  CreateFolderInput,
   Document,
   DocumentFrontmatter,
   DocumentWithParsedFrontmatter,
   LifecycleStage,
   Project,
+  ProjectCategory,
   ServerActionResult,
   UpsertDocumentInput,
 } from '@/types/vault';
@@ -150,17 +155,21 @@ export async function createProject(
       slug = `${baseSlug}-${counter++}`;
     }
 
+    const category: ProjectCategory = data.category || 'active';
     const insertStmt = db.prepare(`
-      INSERT INTO projects (id, name, slug, created_at)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO projects (id, name, slug, description, category, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
     `);
 
-    insertStmt.run(id, data.name.trim(), slug, createdAt);
+    const desc = data.description?.trim() || '';
+    insertStmt.run(id, data.name.trim(), slug, desc, category, createdAt);
 
     const project: Project = {
       id,
       name: data.name.trim(),
       slug,
+      description: desc,
+      category,
       created_at: createdAt,
     };
 
@@ -178,12 +187,243 @@ export async function createProject(
 export async function getProjects(): Promise<ServerActionResult<Project[]>> {
   try {
     const db = getDb();
-    const stmt = db.prepare('SELECT id, name, slug, created_at FROM projects ORDER BY created_at DESC');
+    const stmt = db.prepare('SELECT id, name, slug, description, category, created_at FROM projects ORDER BY created_at DESC');
     const rows = stmt.all() as Project[];
 
     return { success: true, data: rows };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to fetch projects';
+    return { success: false, error: message };
+  }
+}
+
+/**
+ * 2a. renameProject
+ * Renames a project and updates its slug, description, and category safely.
+ */
+export async function renameProject(
+  id: string,
+  name: string,
+  description?: string,
+  category?: ProjectCategory
+): Promise<ServerActionResult<Project>> {
+  try {
+    if (!id) {
+      return { success: false, error: 'Project ID is required' };
+    }
+    const trimmedName = name ? name.trim() : '';
+    if (!trimmedName) {
+      return { success: false, error: 'Project name is required' };
+    }
+
+    const db = getDb();
+    const existing = db.prepare('SELECT id, name, slug, description, category, created_at FROM projects WHERE id = ?').get(id) as Project | undefined;
+    if (!existing) {
+      return { success: false, error: `Project not found with ID: ${id}` };
+    }
+
+    const baseSlug = slugify(trimmedName);
+    let slug = baseSlug;
+    let counter = 1;
+    const checkSlugStmt = db.prepare('SELECT id FROM projects WHERE slug = ? AND id != ?');
+    while (checkSlugStmt.get(slug, id)) {
+      slug = `${baseSlug}-${counter++}`;
+    }
+
+    const finalDesc = description !== undefined ? description.trim() : (existing.description || '');
+    const finalCategory: ProjectCategory = category || existing.category || 'active';
+
+    const updateStmt = db.prepare(`
+      UPDATE projects
+      SET name = ?, slug = ?, description = ?, category = ?
+      WHERE id = ?
+    `);
+    updateStmt.run(trimmedName, slug, finalDesc, finalCategory, id);
+
+    const updated: Project = {
+      ...existing,
+      name: trimmedName,
+      slug,
+      description: finalDesc,
+      category: finalCategory,
+    };
+
+    return { success: true, data: updated };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to rename project';
+    return { success: false, error: message };
+  }
+}
+
+/**
+ * Folder Actions
+ */
+export async function createFolder(
+  projectOrData: string | CreateFolderInput,
+  maybeName?: string
+): Promise<ServerActionResult<Folder>> {
+  try {
+    const projectId = typeof projectOrData === 'object' ? projectOrData.project_id : projectOrData;
+    const name = typeof projectOrData === 'object' ? projectOrData.name : maybeName;
+
+    if (!projectId) {
+      return { success: false, error: 'Project ID is required' };
+    }
+    const trimmed = name ? name.trim() : '';
+    if (!trimmed) {
+      return { success: false, error: 'Folder name is required' };
+    }
+
+    const db = getDb();
+    const id = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+
+    const insertStmt = db.prepare(`
+      INSERT INTO folders (id, project_id, name, created_at)
+      VALUES (?, ?, ?, ?)
+    `);
+    insertStmt.run(id, projectId, trimmed, createdAt);
+
+    const folder: Folder = {
+      id,
+      project_id: projectId,
+      name: trimmed,
+      created_at: createdAt,
+    };
+    return { success: true, data: folder };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to create folder';
+    return { success: false, error: message };
+  }
+}
+
+export async function getFoldersByProject(
+  projectId: string
+): Promise<ServerActionResult<Folder[]>> {
+  try {
+    if (!projectId) {
+      return { success: false, error: 'Project ID is required' };
+    }
+
+    const db = getDb();
+    const stmt = db.prepare('SELECT id, project_id, name, created_at FROM folders WHERE project_id = ? ORDER BY name ASC');
+    const rows = stmt.all(projectId) as Folder[];
+
+    return { success: true, data: rows };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to fetch folders';
+    return { success: false, error: message };
+  }
+}
+
+export async function renameFolder(
+  id: string,
+  name: string
+): Promise<ServerActionResult<Folder>> {
+  try {
+    if (!id) {
+      return { success: false, error: 'Folder ID is required' };
+    }
+    const trimmed = name ? name.trim() : '';
+    if (!trimmed) {
+      return { success: false, error: 'Folder name is required' };
+    }
+
+    const db = getDb();
+    const existing = db.prepare('SELECT id, project_id, name, created_at FROM folders WHERE id = ?').get(id) as Folder | undefined;
+    if (!existing) {
+      return { success: false, error: `Folder not found with ID: ${id}` };
+    }
+
+    db.prepare('UPDATE folders SET name = ? WHERE id = ?').run(trimmed, id);
+
+    return {
+      success: true,
+      data: {
+        ...existing,
+        name: trimmed,
+      },
+    };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to rename folder';
+    return { success: false, error: message };
+  }
+}
+
+export async function deleteFolder(
+  id: string
+): Promise<ServerActionResult<{ id: string; deleted: boolean }>> {
+  try {
+    if (!id) {
+      return { success: false, error: 'Folder ID is required' };
+    }
+
+    const db = getDb();
+    const existing = db.prepare('SELECT id FROM folders WHERE id = ?').get(id);
+    if (!existing) {
+      return { success: false, error: `Folder not found with ID: ${id}` };
+    }
+
+    db.transaction(() => {
+      // Unlink documents from this folder so they are not deleted
+      db.prepare('UPDATE documents SET folder_id = NULL WHERE folder_id = ?').run(id);
+      db.prepare('DELETE FROM folders WHERE id = ?').run(id);
+    })();
+
+    return { success: true, data: { id, deleted: true } };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to delete folder';
+    return { success: false, error: message };
+  }
+}
+
+/**
+ * 2b. deleteProject
+ * Deletes a project and all associated documents and attachment files.
+ */
+export async function deleteProject(
+  id: string
+): Promise<ServerActionResult<{ id: string; deleted: boolean }>> {
+  try {
+    if (!id) {
+      return { success: false, error: 'Project ID is required' };
+    }
+
+    const db = getDb();
+    const existing = db.prepare('SELECT id FROM projects WHERE id = ?').get(id);
+    if (!existing) {
+      return { success: false, error: `Project not found with ID: ${id}` };
+    }
+
+    // Cascade deletion of documents and attachments
+    db.transaction(() => {
+      const docRows = db.prepare('SELECT id FROM documents WHERE project_id = ?').all(id) as { id: string }[];
+      for (const row of docRows) {
+        const attachRows = db.prepare('SELECT file_path FROM attachments WHERE document_id = ?').all(row.id) as { file_path: string }[];
+        for (const att of attachRows) {
+          if (att.file_path && att.file_path.startsWith('/vault_assets/')) {
+            const filename = path.basename(att.file_path);
+            const filePath = path.join(process.cwd(), 'public', 'vault_assets', filename);
+            if (fs.existsSync(filePath)) {
+              try {
+                fs.unlinkSync(filePath);
+              } catch {
+                // Ignore file unlink failure
+              }
+            }
+          }
+        }
+        db.prepare('DELETE FROM attachments WHERE document_id = ?').run(row.id);
+      }
+
+      db.prepare('DELETE FROM documents WHERE project_id = ?').run(id);
+      db.prepare('DELETE FROM folders WHERE project_id = ?').run(id);
+      db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+    })();
+
+    return { success: true, data: { id, deleted: true } };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to delete project';
     return { success: false, error: message };
   }
 }
@@ -205,7 +445,7 @@ export async function getDocumentsByProject(
 
     const db = getDb();
     let query = `
-      SELECT id, project_id, title, stage, archetype, frontmatter_json, content_md, updated_at
+      SELECT id, project_id, folder_id, title, stage, archetype, frontmatter_json, content_md, updated_at
       FROM documents
       WHERE project_id = ?
     `;
@@ -307,7 +547,7 @@ export async function getDocumentById(
 
     const db = getDb();
     const docStmt = db.prepare(`
-      SELECT id, project_id, title, stage, archetype, frontmatter_json, content_md, updated_at
+      SELECT id, project_id, folder_id, title, stage, archetype, frontmatter_json, content_md, updated_at
       FROM documents
       WHERE id = ?
     `);
@@ -392,6 +632,8 @@ export async function upsertDocument(
       testing: 'test_strategy',
       deployment: 'release_runbook',
       operations: 'incident_playbook',
+      backlog: 'backlog_item',
+      notes: 'general_note',
     };
 
     const finalArchetype = data.archetype || defaultArchetypeForStage[data.stage] || 'general_spec';
@@ -401,12 +643,15 @@ export async function upsertDocument(
     const docId = data.id || crypto.randomUUID();
 
     // Check if document already exists
-    const existing = db.prepare('SELECT id FROM documents WHERE id = ?').get(docId);
+    const existing = db.prepare('SELECT id, folder_id FROM documents WHERE id = ?').get(docId) as { id: string; folder_id: string | null } | undefined;
+
+    const finalFolderId = data.folder_id !== undefined ? data.folder_id : (existing ? existing.folder_id : null);
 
     if (existing) {
       const updateStmt = db.prepare(`
         UPDATE documents
         SET project_id = ?,
+            folder_id = ?,
             title = ?,
             stage = ?,
             archetype = ?,
@@ -418,6 +663,7 @@ export async function upsertDocument(
 
       updateStmt.run(
         data.project_id,
+        finalFolderId,
         finalTitle,
         data.stage,
         finalArchetype,
@@ -429,13 +675,14 @@ export async function upsertDocument(
     } else {
       const insertStmt = db.prepare(`
         INSERT INTO documents (
-          id, project_id, title, stage, archetype, frontmatter_json, content_md, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          id, project_id, folder_id, title, stage, archetype, frontmatter_json, content_md, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
       insertStmt.run(
         docId,
         data.project_id,
+        finalFolderId,
         finalTitle,
         data.stage,
         finalArchetype,
@@ -448,6 +695,7 @@ export async function upsertDocument(
     const savedDoc: Document = {
       id: docId,
       project_id: data.project_id,
+      folder_id: finalFolderId,
       title: finalTitle,
       stage: data.stage,
       archetype: finalArchetype,
