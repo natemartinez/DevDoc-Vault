@@ -175,9 +175,6 @@ export const ProjectOverview: React.FC<ProjectOverviewProps> = ({
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900 dark:text-white">
               {project.name}
             </h1>
-            <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-800/60">
-              {storageMode === 'server' ? 'Server Connected (WAL)' : 'Client Offline Vault'}
-            </span>
             {project.category && (
               <span
                 className={`px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize border ${
@@ -247,17 +244,6 @@ export const ProjectOverview: React.FC<ProjectOverviewProps> = ({
             <span className="hidden sm:inline">Export Case Study</span>
             <span className="sm:hidden">Export</span>
           </button>
-          {onOpenDocuments && (
-            <button
-              type="button"
-              onClick={onOpenDocuments}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold border border-indigo-200/80 dark:border-indigo-800/60 shadow-2xs transition"
-              title="Browse documents in this project"
-            >
-              <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <span>Browse Documents ({documents.length}) →</span>
-            </button>
-          )}
           {onOpenTodos && (
             <button
               type="button"
@@ -269,14 +255,6 @@ export const ProjectOverview: React.FC<ProjectOverviewProps> = ({
               <span>To-Do List {todoCount !== undefined ? `(${todoCount})` : ''} →</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => onCreateDocWithStage('architecture')}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-semibold shadow-xs transition"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Document</span>
-          </button>
         </div>
       </div>
 
