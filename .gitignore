@@ -9,4 +9,6 @@ coverage/
 !.env.example
 data/*.db*
 *.apk
+.gradle/
+android/.gradle/
 

@@ -6,6 +6,8 @@ import { MermaidModal } from './MermaidModal';
 interface MermaidBlockProps {
   chart: string;
   onSaveChart?: (newChart: string) => void;
+  borderless?: boolean;
+  readOnly?: boolean;
 }
 
 mermaid.initialize({
@@ -15,7 +17,12 @@ mermaid.initialize({
   fontFamily: 'inherit',
 });
 
-export const MermaidBlock: React.FC<MermaidBlockProps> = ({ chart, onSaveChart }) => {
+export const MermaidBlock: React.FC<MermaidBlockProps> = ({
+  chart,
+  onSaveChart,
+  borderless = false,
+  readOnly = false,
+}) => {
   const uniqueId = useId().replace(/[^a-zA-Z0-9]/g, '_');
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
@@ -64,14 +71,16 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({ chart, onSaveChart }
               <AlertCircle className="w-4 h-4 text-amber-500" />
               <span>Mermaid Syntax Warning</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setIsEditorOpen(true)}
-              className="flex items-center gap-1 px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-sans text-xs font-medium shadow-xs transition"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>Open Studio & Fix</span>
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => setIsEditorOpen(true)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-sans text-xs font-medium shadow-xs transition"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Open Studio & Fix</span>
+              </button>
+            )}
           </div>
           <pre className="overflow-x-auto text-[11px] p-2 rounded bg-black/5 dark:bg-black/30 whitespace-pre-wrap">
             {chart}
@@ -79,50 +88,57 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({ chart, onSaveChart }
           <p className="mt-2 text-[10px] text-amber-600 dark:text-amber-400">{error}</p>
         </div>
       ) : (
-        <div className="relative group my-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 p-4 transition-all hover:border-purple-300 dark:hover:border-purple-800/60 shadow-2xs">
-          <div className="flex items-center justify-between pb-2 mb-3 border-b border-zinc-200/60 dark:border-zinc-800/60 text-xs text-zinc-500">
-            <div className="flex items-center gap-2">
-              <Layers className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-              <span className="font-mono text-[11px] uppercase tracking-wider font-semibold text-zinc-700 dark:text-zinc-300">
-                Architecture Diagram
-              </span>
+        <div
+          className={`relative group my-2 ${
+            borderless
+              ? 'p-1 sm:p-2 bg-transparent'
+              : 'rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 p-4 shadow-2xs hover:border-purple-300 dark:hover:border-purple-800/60'
+          } transition-all`}
+        >
+          {!readOnly && (
+            <div className="flex items-center justify-between pb-2 mb-2 border-b border-zinc-200/50 dark:border-zinc-800/50 text-xs text-zinc-500 opacity-70 group-hover:opacity-100 transition-opacity">
+              <div className="flex items-center gap-2">
+                <Layers className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                <span className="font-mono text-[11px] uppercase tracking-wider font-semibold text-zinc-700 dark:text-zinc-300">
+                  Diagram
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsEditorOpen(true)}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-purple-50 dark:bg-purple-950/50 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-100 text-[11px] font-medium transition"
+                  title="Open Interactive Mermaid Studio to edit this diagram"
+                >
+                  <Edit3 className="w-3 h-3 text-purple-600 dark:text-purple-400" />
+                  <span>Edit</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsEditorOpen(true)}
+                  className="p-1 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 text-[11px] transition"
+                  title="Fullscreen / Studio view"
+                >
+                  <Maximize2 className="w-3 h-3" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCopySource}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-[11px] text-zinc-600 dark:text-zinc-300 transition"
+                  title="Copy Mermaid source code"
+                >
+                  {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                  <span>{copied ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
             </div>
-
-            <div className="flex items-center gap-1.5">
-              {/* Interactive Edit Diagram button */}
-              <button
-                type="button"
-                onClick={() => setIsEditorOpen(true)}
-                className="flex items-center gap-1 px-2 py-1 rounded bg-purple-50 dark:bg-purple-950/50 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/60 text-[11px] font-medium transition"
-                title="Open Interactive Mermaid Studio to edit this diagram"
-              >
-                <Edit3 className="w-3 h-3 text-purple-600 dark:text-purple-400" />
-                <span>Edit Diagram</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsEditorOpen(true)}
-                className="p-1 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 text-[11px] transition"
-                title="Fullscreen / Studio view"
-              >
-                <Maximize2 className="w-3 h-3" />
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCopySource}
-                className="flex items-center gap-1 px-2 py-1 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-[11px] text-zinc-600 dark:text-zinc-300 transition"
-                title="Copy Mermaid source code"
-              >
-                {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
-              </button>
-            </div>
-          </div>
+          )}
 
           <div
-            className="flex justify-center items-center overflow-x-auto py-3 [&>svg]:max-w-full [&>svg]:h-auto"
+            className="flex justify-center items-center overflow-x-auto py-2 [&>svg]:max-w-full [&>svg]:h-auto"
             dangerouslySetInnerHTML={{ __html: svg }}
           />
         </div>
