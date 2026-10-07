@@ -213,3 +213,36 @@ export interface ServerActionResult<T> {
   data?: T;
   error?: string;
 }
+
+/**
+ * To-Do Items & Inputs
+ */
+export interface TodoItem {
+  id: string;
+  project_id: string;
+  folder_id?: string | null;
+  document_id?: string | null;
+  document_title?: string;
+  folder_name?: string;
+  text: string;
+  completed: boolean;
+  source: 'doc_checklist' | 'standalone';
+  line_index?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateTodoInput {
+  project_id: string;
+  folder_id?: string | null;
+  document_id?: string | null;
+  text: string;
+}
+
+export interface UpdateTodoInput {
+  id: string;
+  text?: string;
+  completed?: boolean;
+  folder_id?: string | null;
+  document_id?: string | null;
+}

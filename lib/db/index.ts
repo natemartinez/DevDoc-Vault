@@ -139,6 +139,23 @@ export function runMigrations(db: Database.Database): void {
       );
     `);
 
+    // 5. Todos table for standalone project & folder/component tasks
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS todos (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        folder_id TEXT,
+        document_id TEXT,
+        text TEXT NOT NULL,
+        completed INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+        FOREIGN KEY (folder_id) REFERENCES folders(id) ON DELETE SET NULL,
+        FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE SET NULL
+      );
+    `);
+
     // Indexes for fast querying & join performance
     db.exec(`
       CREATE INDEX IF NOT EXISTS idx_projects_slug ON projects(slug);
@@ -150,6 +167,9 @@ export function runMigrations(db: Database.Database): void {
       CREATE INDEX IF NOT EXISTS idx_documents_project_stage ON documents(project_id, stage);
       CREATE INDEX IF NOT EXISTS idx_documents_updated_at ON documents(updated_at DESC);
       CREATE INDEX IF NOT EXISTS idx_attachments_document_id ON attachments(document_id);
+      CREATE INDEX IF NOT EXISTS idx_todos_project_id ON todos(project_id);
+      CREATE INDEX IF NOT EXISTS idx_todos_folder_id ON todos(folder_id);
+      CREATE INDEX IF NOT EXISTS idx_todos_document_id ON todos(document_id);
     `);
   })();
 }

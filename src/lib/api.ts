@@ -9,6 +9,9 @@ import type {
   ServerActionResult,
   UploadAttachmentResult,
   UpsertDocumentInput,
+  TodoItem,
+  CreateTodoInput,
+  UpdateTodoInput,
 } from '@/types/vault';
 import {
   getLocalProjects,
@@ -27,6 +30,11 @@ import {
   getLocalDocument,
   saveLocalDocument,
   deleteLocalDocument,
+  getLocalTodos,
+  getLocalTodo,
+  createLocalTodo,
+  saveLocalTodo,
+  deleteLocalTodo,
 } from './storage';
 
 const SERVER_URL_KEY = 'vault_server_url';
@@ -552,3 +560,119 @@ export async function deleteAttachmentApi(id: string): Promise<boolean> {
   }
   return true;
 }
+
+// ==========================================
+// Standalone Project & Component Todo APIs
+// ==========================================
+
+export async function fetchTodos(projectId: string): Promise<TodoItem[]> {
+  const mode = getStorageMode();
+  if (mode === 'local') {
+    return getLocalTodos(projectId);
+  }
+
+  try {
+    const res = await fetch(apiUrl(`/api/projects/${encodeURIComponent(projectId)}/todos`));
+    if (!res.ok) {
+      return getLocalTodos(projectId);
+    }
+    const json: ServerActionResult<TodoItem[]> = await res.json();
+    if (!json.success || !json.data) {
+      throw new Error(json.error || 'Failed to fetch todos');
+    }
+    return json.data;
+  } catch {
+    return getLocalTodos(projectId);
+  }
+}
+
+export async function createTodoApi(data: CreateTodoInput): Promise<TodoItem> {
+  const mode = getStorageMode();
+  if (mode === 'local') {
+    return createLocalTodo(data);
+  }
+
+  try {
+    const res = await fetch(apiUrl('/api/todos'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      return createLocalTodo(data);
+    }
+    const json: ServerActionResult<TodoItem> = await res.json();
+    if (!json.success || !json.data) {
+      throw new Error(json.error || 'Failed to create todo');
+    }
+    try {
+      await saveLocalTodo(json.data);
+    } catch {}
+    return json.data;
+  } catch {
+    return createLocalTodo(data);
+  }
+}
+
+export async function updateTodoApi(data: UpdateTodoInput): Promise<TodoItem> {
+  const mode = getStorageMode();
+  if (mode === 'local') {
+    const existing = await getLocalTodo(data.id);
+    if (!existing) throw new Error('Todo not found');
+    const updated: TodoItem = {
+      ...existing,
+      text: data.text !== undefined ? data.text : existing.text,
+      completed: data.completed !== undefined ? data.completed : existing.completed,
+      folder_id: data.folder_id !== undefined ? data.folder_id : existing.folder_id,
+      document_id: data.document_id !== undefined ? data.document_id : existing.document_id,
+    };
+    return saveLocalTodo(updated);
+  }
+
+  try {
+    const res = await fetch(apiUrl(`/api/todos/${encodeURIComponent(data.id)}`), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      throw new Error('Failed to update todo on server');
+    }
+    const json: ServerActionResult<TodoItem> = await res.json();
+    if (!json.success || !json.data) {
+      throw new Error(json.error || 'Failed to update todo');
+    }
+    try {
+      await saveLocalTodo(json.data);
+    } catch {}
+    return json.data;
+  } catch (err) {
+    throw err;
+  }
+}
+
+export async function deleteTodoApi(id: string): Promise<boolean> {
+  const mode = getStorageMode();
+  if (mode === 'local') {
+    await deleteLocalTodo(id);
+    return true;
+  }
+
+  try {
+    const res = await fetch(apiUrl(`/api/todos/${encodeURIComponent(id)}`), {
+      method: 'DELETE',
+    });
+    const json: ServerActionResult<{ id: string }> = await res.json();
+    if (!json.success) {
+      throw new Error(json.error || 'Failed to delete todo');
+    }
+    try {
+      await deleteLocalTodo(id);
+    } catch {}
+  } catch {
+    await deleteLocalTodo(id);
+  }
+
+  return true;
+}
+

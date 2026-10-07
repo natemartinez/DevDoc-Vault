@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   FolderGit2,
   Plus,
@@ -22,6 +22,9 @@ import {
   ChevronDown,
   ChevronRight,
   Check,
+  ArrowLeft,
+  CheckSquare,
+  FileText,
 } from 'lucide-react';
 import {
   fetchProjects,
@@ -37,9 +40,14 @@ import {
   deleteDocumentApi,
   fetchDocument,
   getStorageMode,
+  fetchTodos,
+  createTodoApi,
+  updateTodoApi,
+  deleteTodoApi,
 } from './lib/api';
 import { DocumentEditor } from './components/DocumentEditor';
 import { ProjectOverview } from './components/ProjectOverview';
+import { ProjectTodoList } from './components/todos/ProjectTodoList';
 import { SyncModal } from './components/SyncModal';
 import {
   type Project,
@@ -48,12 +56,19 @@ import {
   type UpsertDocumentInput,
   type LifecycleStage,
   type ProjectCategory,
+  type TodoItem,
 } from '@/types/vault';
+import {
+  extractTodosFromDocuments,
+  patchDocumentChecklist,
+  removeTaskFromDocument,
+} from './lib/todoSync';
 import { type StandingOutTemplate } from './lib/templates';
 
 export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  const [currentPage, setCurrentPage] = useState<'projects' | 'documents'>('projects');
   const [folders, setFolders] = useState<Folder[]>([]);
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [documents, setDocuments] = useState<DocumentWithParsedFrontmatter[]>([]);
@@ -67,6 +82,11 @@ export default function App() {
   const [pendingStage, setPendingStage] = useState<LifecycleStage | undefined>(undefined);
   const [targetFolderId, setTargetFolderId] = useState<string | null>(null);
 
+  // Standalone and Project To-Do State
+  const [projectSection, setProjectSection] = useState<'docs' | 'todos'>('docs');
+  const [standaloneTodos, setStandaloneTodos] = useState<TodoItem[]>([]);
+  const [selectedTodoFolderId, setSelectedTodoFolderId] = useState<string | 'all' | 'root'>('all');
+
   // Project Modals State
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
@@ -77,7 +97,6 @@ export default function App() {
   const [renameProjectName, setRenameProjectName] = useState('');
   const [renameProjectDescription, setRenameProjectDescription] = useState('');
   const [renameProjectCategory, setRenameProjectCategory] = useState<ProjectCategory>('active');
-  const [projectFilterCategory, setProjectFilterCategory] = useState<'all' | ProjectCategory>('all');
   const [showDeleteProjectModal, setShowDeleteProjectModal] = useState(false);
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
   const [isDeletingProject, setIsDeletingProject] = useState(false);
@@ -123,6 +142,7 @@ export default function App() {
         setSelectedDocument(null);
         setDocuments([]);
         setFolders([]);
+        setStandaloneTodos([]);
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load projects');
@@ -131,12 +151,22 @@ export default function App() {
     }
   };
 
-  // Load documents and folders when selected project changes
+  // Load documents, folders, and todos when selected project changes
   useEffect(() => {
     if (!selectedProjectId) return;
     loadDocuments(selectedProjectId);
     loadFolders(selectedProjectId);
+    loadTodos(selectedProjectId);
   }, [selectedProjectId]);
+
+  const loadTodos = async (projectId: string) => {
+    try {
+      const items = await fetchTodos(projectId);
+      setStandaloneTodos(items);
+    } catch (err: unknown) {
+      console.warn('Failed to load standalone todos:', err);
+    }
+  };
 
   const loadFolders = async (projectId: string) => {
     try {
@@ -173,6 +203,7 @@ export default function App() {
   // Handle document selection
   const handleSelectDoc = async (id: string) => {
     try {
+      setCurrentPage('documents');
       setIsOverviewActive(false);
       setIsCreatingDoc(false);
       setPendingTemplate(null);
@@ -195,6 +226,110 @@ export default function App() {
     setIsMobileDrawerOpen(false);
   };
 
+  // Derived checklist todos extracted reactively from documents
+  const docTodos = useMemo(() => {
+    return extractTodosFromDocuments(documents, folders);
+  }, [documents, folders]);
+
+  // Combined project todos (doc checklist items + standalone tasks)
+  const allProjectTodos = useMemo(() => {
+    return [...docTodos, ...standaloneTodos];
+  }, [docTodos, standaloneTodos]);
+
+  // Toggle todo completion
+  const handleToggleTodo = async (todo: TodoItem) => {
+    if (todo.source === 'doc_checklist' && todo.document_id) {
+      const targetDoc = documents.find((d) => d.id === todo.document_id);
+      if (!targetDoc) return;
+
+      const newCompleted = !todo.completed;
+      const patchedContent = patchDocumentChecklist(
+        targetDoc.content_md,
+        todo.line_index,
+        todo.text,
+        newCompleted
+      );
+
+      await handleSaveDocument({
+        id: targetDoc.id,
+        project_id: targetDoc.project_id,
+        folder_id: targetDoc.folder_id,
+        title: targetDoc.title,
+        stage: targetDoc.stage,
+        archetype: targetDoc.archetype,
+        content_md: patchedContent,
+      });
+    } else {
+      try {
+        await updateTodoApi({
+          id: todo.id,
+          completed: !todo.completed,
+        });
+        setStandaloneTodos((prev) =>
+          prev.map((t) => (t.id === todo.id ? { ...t, completed: !todo.completed } : t))
+        );
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Failed to update task');
+      }
+    }
+  };
+
+  // Create standalone todo
+  const handleCreateTodo = async (input: {
+    text: string;
+    folder_id?: string | null;
+    document_id?: string | null;
+  }) => {
+    if (!selectedProjectId) return;
+    try {
+      const created = await createTodoApi({
+        project_id: selectedProjectId,
+        folder_id: input.folder_id,
+        document_id: input.document_id,
+        text: input.text,
+      });
+      setStandaloneTodos((prev) => [created, ...prev]);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to create task');
+    }
+  };
+
+  // Delete todo
+  const handleDeleteTodo = async (todo: TodoItem) => {
+    if (todo.source === 'doc_checklist' && todo.document_id) {
+      const targetDoc = documents.find((d) => d.id === todo.document_id);
+      if (!targetDoc) return;
+
+      const updatedContent = removeTaskFromDocument(
+        targetDoc.content_md,
+        todo.line_index,
+        todo.text
+      );
+
+      await handleSaveDocument({
+        id: targetDoc.id,
+        project_id: targetDoc.project_id,
+        folder_id: targetDoc.folder_id,
+        title: targetDoc.title,
+        stage: targetDoc.stage,
+        archetype: targetDoc.archetype,
+        content_md: updatedContent,
+      });
+    } else {
+      try {
+        await deleteTodoApi(todo.id);
+        setStandaloneTodos((prev) => prev.filter((t) => t.id !== todo.id));
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Failed to delete task');
+      }
+    }
+  };
+
+  const handleNavigateToDocFromTodo = (docId: string) => {
+    setProjectSection('docs');
+    handleSelectDoc(docId);
+  };
+
   // Create Project
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -211,6 +346,7 @@ export default function App() {
       setSelectedDocument(null);
       setIsCreatingDoc(false);
       setIsOverviewActive(true);
+      setCurrentPage('projects');
       setNewProjectName('');
       setNewProjectDescription('');
       setNewProjectCategory('active');
@@ -404,6 +540,7 @@ export default function App() {
 
   // Start new document creation (blank or template, optional folderId)
   const handleStartNewDoc = (folderId?: string | null) => {
+    setCurrentPage('documents');
     setIsOverviewActive(false);
     setSelectedDocId(null);
     setSelectedDocument(null);
@@ -416,6 +553,7 @@ export default function App() {
 
   // Start new document with a specific Standing Out template
   const handleCreateDocWithTemplate = (template: StandingOutTemplate) => {
+    setCurrentPage('documents');
     setIsOverviewActive(false);
     setSelectedDocId(null);
     setSelectedDocument(null);
@@ -428,6 +566,7 @@ export default function App() {
 
   // Start new document with a specific Lifecycle stage
   const handleCreateDocWithStage = (stage: LifecycleStage) => {
+    setCurrentPage('documents');
     setIsOverviewActive(false);
     setSelectedDocId(null);
     setSelectedDocument(null);
@@ -523,14 +662,194 @@ export default function App() {
     );
   };
 
-  // Common project and document list component (used in desktop sidebar & mobile drawer)
-  const renderSidebarContent = (isMobile: boolean = false) => (
+  // Dedicated projects sidebar listing all projects (used in Projects page mode)
+  const renderProjectsSidebar = (isMobile: boolean = false) => (
     <div className="flex flex-col h-full flex-shrink-0 w-full">
-      {/* Sidebar Top Controls */}
-      <div className="px-3 py-2 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between flex-shrink-0 bg-zinc-50/50 dark:bg-zinc-900/50">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-          Explorer
-        </span>
+      {/* Top Header Row with Projects title & New Project button */}
+      <div className="px-3 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between flex-shrink-0 bg-zinc-50/50 dark:bg-zinc-900/50">
+        <div className="flex items-center gap-2">
+          <FolderGit2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+          <span className="text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+            Projects ({projects.length})
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setShowNewProjectModal(true)}
+            className="flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-[11px] font-medium hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition"
+            title="Create New Project"
+            id="create-project-btn"
+          >
+            <Plus className="w-3 h-3" />
+            <span>New</span>
+          </button>
+
+          {isMobile ? (
+            <button
+              type="button"
+              onClick={() => setIsMobileDrawerOpen(false)}
+              className="p-1 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition ml-1"
+              title="Close menu"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsSidebarOpen(false)}
+              className="p-1 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition ml-1"
+              title="Collapse sidebar"
+              id="collapse-sidebar-btn"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Projects List - Full height, clean list with NO category filter pills */}
+      <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        {projects.length === 0 ? (
+          <div className="p-4 text-center text-xs text-zinc-400 bg-zinc-50 dark:bg-zinc-900/40 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 space-y-2 mt-2">
+            <p className="font-medium text-zinc-500 dark:text-zinc-400">No projects yet</p>
+            <button
+              type="button"
+              onClick={() => setShowNewProjectModal(true)}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition"
+            >
+              + Create First Project
+            </button>
+          </div>
+        ) : (
+          projects.map((proj) => {
+            const isSelected = selectedProjectId === proj.id;
+            const cat = proj.category || 'active';
+            return (
+              <div
+                key={proj.id}
+                className={`group w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs transition text-left ${
+                  isSelected
+                    ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold border border-indigo-200/80 dark:border-indigo-800/60 shadow-2xs'
+                    : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/60 border border-transparent'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedProjectId !== proj.id) {
+                      setSelectedProjectId(proj.id);
+                      setSelectedDocId(null);
+                      setSelectedDocument(null);
+                      setIsCreatingDoc(false);
+                      setIsOverviewActive(true);
+                    } else {
+                      // Clicking the active project transitions into its documents
+                      setCurrentPage('documents');
+                    }
+                    if (isMobile) {
+                      setIsMobileDrawerOpen(false);
+                    }
+                  }}
+                  className="flex items-center gap-2.5 truncate flex-1 min-w-0 text-left py-0.5"
+                >
+                  <FolderGit2
+                    className={`w-4 h-4 flex-shrink-0 ${
+                      isSelected ? 'text-indigo-600 dark:text-indigo-400' : 'text-zinc-400'
+                    }`}
+                  />
+                  <span className="truncate">{proj.name}</span>
+                </button>
+
+                <div className="flex items-center gap-1.5 flex-shrink-0 ml-1">
+                  <span
+                    className={`text-[9px] px-1.5 py-0.2 rounded-full font-mono uppercase font-semibold transition ${
+                      cat === 'backlog'
+                        ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60'
+                        : cat === 'notes'
+                        ? 'bg-teal-100 dark:bg-teal-950/80 text-teal-700 dark:text-teal-400 border border-teal-200 dark:border-teal-800/60'
+                        : isSelected
+                        ? 'bg-indigo-100 dark:bg-indigo-900/80 text-indigo-700 dark:text-indigo-300'
+                        : 'hidden group-hover:inline-block text-zinc-400 dark:text-zinc-500'
+                    }`}
+                  >
+                    {cat}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedProjectId(proj.id);
+                      setCurrentPage('documents');
+                      if (isMobile) {
+                        setIsMobileDrawerOpen(false);
+                      }
+                    }}
+                    className="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-zinc-100 hover:bg-indigo-600 hover:text-white dark:bg-zinc-800 dark:hover:bg-indigo-600 text-zinc-600 dark:text-zinc-300 transition"
+                    title={`Open documents for ${proj.name}`}
+                  >
+                    <span>Docs</span>
+                    <ChevronRight className="w-3 h-3" />
+                  </button>
+                  <div className="flex items-center gap-0.5 md:opacity-0 md:group-hover:opacity-100 transition">
+                    <button
+                      type="button"
+                      onClick={(e) => handleOpenRenameProject(proj, e)}
+                      className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition"
+                      title={`Rename ${proj.name}`}
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => handleOpenDeleteProject(proj, e)}
+                      className="p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/60 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 transition"
+                      title={`Delete ${proj.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Footer Info */}
+      <div className="p-3 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-[11px] text-zinc-400 flex items-center justify-between">
+        <span className="font-mono text-[10px] text-zinc-400">Vault v1.0</span>
+        <button
+          type="button"
+          onClick={() => setShowSyncModal(true)}
+          className="font-mono text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline flex-shrink-0"
+        >
+          {activeStorageMode === 'server' ? 'WAL Active' : 'Offline Vault'}
+        </button>
+      </div>
+    </div>
+  );
+
+  // Dedicated documents sidebar for the active project
+  const renderDocumentsSidebar = (isMobile: boolean = false) => (
+    <div className="flex flex-col h-full flex-shrink-0 w-full">
+      {/* Top Header Row with Back to Projects & Close/Collapse */}
+      <div className="px-3 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between flex-shrink-0 bg-zinc-50/50 dark:bg-zinc-900/50">
+        <button
+          type="button"
+          onClick={() => {
+            setCurrentPage('projects');
+            setIsOverviewActive(true);
+            if (isMobile) setIsMobileDrawerOpen(false);
+          }}
+          className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 transition py-0.5"
+          title="Return to Projects list"
+        >
+          <ArrowLeft className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+          <span>All Projects</span>
+        </button>
 
         {isMobile ? (
           <button
@@ -554,153 +873,39 @@ export default function App() {
         )}
       </div>
 
-      {/* Projects List */}
-      <div className="p-3 border-b border-zinc-200 dark:border-zinc-800">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            Projects
-          </span>
-          <button
-            type="button"
-            onClick={() => setShowNewProjectModal(true)}
-            className="flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-[11px] font-medium hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition"
-            title="Create New Project"
-            id="create-project-btn"
-          >
-            <Plus className="w-3 h-3" />
-            <span>New</span>
-          </button>
-        </div>
-
-        {/* Project category filter pills */}
-        <div className="flex items-center gap-1 mb-2 bg-zinc-100 dark:bg-zinc-800/80 p-0.5 rounded-lg text-[10px]">
-          {(['all', 'active', 'backlog', 'notes'] as const).map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setProjectFilterCategory(cat)}
-              className={`flex-1 py-1 rounded-md capitalize font-medium transition text-center ${
-                projectFilterCategory === cat
-                  ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-white shadow-2xs font-semibold'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-
-        <div className="space-y-1 max-h-40 overflow-y-auto pr-0.5">
-          {(() => {
-            const filteredProjects = projects.filter(
-              (p) => projectFilterCategory === 'all' || (p.category || 'active') === projectFilterCategory
-            );
-            if (filteredProjects.length === 0) {
-              return (
-                <div className="p-3 text-center text-xs text-zinc-400 bg-zinc-50 dark:bg-zinc-900/40 rounded-lg border border-dashed border-zinc-200 dark:border-zinc-800">
-                  <p className="mb-1.5 font-medium text-zinc-500 dark:text-zinc-400">
-                    {projectFilterCategory === 'all' ? 'No projects yet' : `No ${projectFilterCategory} projects`}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (projectFilterCategory !== 'all') {
-                        setNewProjectCategory(projectFilterCategory);
-                      }
-                      setShowNewProjectModal(true);
-                    }}
-                    className="px-2.5 py-1 text-[11px] font-medium rounded-md bg-indigo-600 text-white hover:bg-indigo-700 transition"
-                  >
-                    + New Project
-                  </button>
-                </div>
-              );
-            }
-
-            return filteredProjects.map((proj) => {
-              const isSelected = selectedProjectId === proj.id;
-              const cat = proj.category || 'active';
-              return (
-                <div
-                  key={proj.id}
-                  className={`group w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition text-left ${
-                    isSelected
-                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold border border-indigo-200/80 dark:border-indigo-800/60 shadow-2xs'
-                      : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/60 border border-transparent'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (selectedProjectId !== proj.id) {
-                        setSelectedProjectId(proj.id);
-                        setSelectedDocId(null);
-                        setSelectedDocument(null);
-                        setIsCreatingDoc(false);
-                        setIsOverviewActive(true);
-                      }
-                    }}
-                    className="flex items-center gap-2 truncate flex-1 min-w-0 text-left py-0.5"
-                  >
-                    <FolderGit2
-                      className={`w-4 h-4 flex-shrink-0 ${
-                        isSelected ? 'text-indigo-600 dark:text-indigo-400' : 'text-zinc-400'
-                      }`}
-                    />
-                    <span className="truncate">{proj.name}</span>
-                  </button>
-
-                  <div className="flex items-center gap-1 flex-shrink-0 ml-1">
-                    <span
-                      className={`text-[9px] px-1.5 py-0.2 rounded-full font-mono uppercase font-semibold transition ${
-                        cat === 'backlog'
-                          ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60'
-                          : cat === 'notes'
-                          ? 'bg-teal-100 dark:bg-teal-950/80 text-teal-700 dark:text-teal-400 border border-teal-200 dark:border-teal-800/60'
-                          : isSelected
-                          ? 'bg-indigo-100 dark:bg-indigo-900/80 text-indigo-700 dark:text-indigo-300'
-                          : 'hidden group-hover:inline-block text-zinc-400 dark:text-zinc-500'
-                      }`}
-                    >
-                      {cat}
+      {/* Sub-header with Prominent Active Project Header & Quick Actions */}
+      <div className="p-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800/80 flex items-center justify-center flex-shrink-0 text-indigo-600 dark:text-indigo-400 shadow-2xs">
+              <FolderGit2 className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2
+                className="text-xs sm:text-sm font-extrabold text-zinc-900 dark:text-white truncate leading-tight tracking-tight"
+                title={activeProject?.name || 'Project Documents'}
+              >
+                {activeProject ? activeProject.name : 'Project Documents'}
+              </h2>
+              <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 font-mono mt-0.5">
+                <span>{documents.length} {documents.length === 1 ? 'doc' : 'docs'}</span>
+                {activeProject?.category && (
+                  <>
+                    <span>•</span>
+                    <span className="capitalize text-indigo-600 dark:text-indigo-400 font-semibold">
+                      {activeProject.category}
                     </span>
-                    <div className="flex items-center gap-0.5 md:opacity-0 md:group-hover:opacity-100 transition">
-                      <button
-                        type="button"
-                        onClick={(e) => handleOpenRenameProject(proj, e)}
-                        className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition"
-                        title={`Rename ${proj.name}`}
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => handleOpenDeleteProject(proj, e)}
-                        className="p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/60 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 transition"
-                        title={`Delete ${proj.name}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            });
-          })()}
-        </div>
-      </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
 
-      {/* Search bar & Documents Header */}
-      <div className="p-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/40 dark:bg-zinc-900/40 space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            Documents ({filteredDocuments.length})
-          </span>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 flex-shrink-0">
             <button
               type="button"
               onClick={() => setShowCreateFolderModal(true)}
-              className="flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-[11px] font-medium hover:bg-zinc-200 dark:hover:bg-zinc-700 transition"
+              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-[11px] font-medium hover:bg-zinc-50 dark:hover:bg-zinc-700 transition shadow-2xs"
               title="Create New Document Folder"
               id="create-folder-btn"
             >
@@ -710,12 +915,12 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleStartNewDoc()}
-              className="flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-[11px] font-medium hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-[11px] font-semibold transition shadow-xs"
               title="Create New Document in this Project"
               id="create-doc-btn"
             >
               <Plus className="w-3 h-3" />
-              <span>New Doc</span>
+              <span>New</span>
             </button>
           </div>
         </div>
@@ -726,7 +931,7 @@ export default function App() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter documents or #tag..."
+            placeholder={projectSection === 'todos' ? "Filter tasks or components..." : "Filter documents or #tag..."}
             className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs text-zinc-800 dark:text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
           />
         </div>
@@ -756,7 +961,95 @@ export default function App() {
           </span>
         </button>
 
-        {loading ? (
+        {projectSection === 'todos' ? (
+          <div className="space-y-1.5">
+            {/* Scope: All Project Tasks */}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedTodoFolderId('all');
+                setIsOverviewActive(false);
+              }}
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition text-left shadow-2xs ${
+                selectedTodoFolderId === 'all' && !isOverviewActive
+                  ? 'bg-indigo-600 text-white font-semibold shadow-xs'
+                  : 'bg-zinc-100 hover:bg-zinc-200/80 dark:bg-zinc-800/80 dark:hover:bg-zinc-700/80 text-zinc-800 dark:text-zinc-200 font-medium'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckSquare className={`w-4 h-4 flex-shrink-0 ${selectedTodoFolderId === 'all' && !isOverviewActive ? 'text-white' : 'text-indigo-600 dark:text-indigo-400'}`} />
+                <span className="truncate">All Project Tasks</span>
+              </div>
+              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full flex-shrink-0 ${
+                selectedTodoFolderId === 'all' && !isOverviewActive ? 'bg-indigo-700 text-indigo-100' : 'bg-zinc-200 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300'
+              }`}>
+                {allProjectTodos.filter((t) => t.completed).length}/{allProjectTodos.length}
+              </span>
+            </button>
+
+            {/* Component Folders */}
+            <div className="pt-2 border-t border-zinc-200/60 dark:border-zinc-800/60 space-y-1">
+              <div className="px-2 py-1 flex items-center justify-between text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">
+                <span>Folders / Components</span>
+                <span className="text-[10px] font-mono">({folders.length})</span>
+              </div>
+
+              {folders.map((folder) => {
+                const folderTodos = allProjectTodos.filter((t) => t.folder_id === folder.id);
+                const isSelected = selectedTodoFolderId === folder.id && !isOverviewActive;
+
+                return (
+                  <button
+                    key={folder.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedTodoFolderId(folder.id);
+                      setIsOverviewActive(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition text-left ${
+                      isSelected
+                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold border border-indigo-200/80 dark:border-indigo-800/60'
+                        : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FolderIcon className="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />
+                      <span className="truncate">{folder.name}</span>
+                    </div>
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 flex-shrink-0">
+                      {folderTodos.filter((t) => t.completed).length}/{folderTodos.length}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {/* Scope: Unfiled / Root Tasks */}
+              {allProjectTodos.some((t) => !t.folder_id) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedTodoFolderId('root');
+                    setIsOverviewActive(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition text-left ${
+                    selectedTodoFolderId === 'root' && !isOverviewActive
+                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold border border-indigo-200/80 dark:border-indigo-800/60'
+                      : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FolderIcon className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
+                    <span className="truncate">Unfiled Tasks</span>
+                  </div>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 flex-shrink-0">
+                    {allProjectTodos.filter((t) => !t.folder_id && t.completed).length}/
+                    {allProjectTodos.filter((t) => !t.folder_id).length}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : loading ? (
           <div className="p-4 text-center text-xs text-zinc-400">
             Loading documentation vault...
           </div>
@@ -932,7 +1225,7 @@ export default function App() {
 
       {/* Footer Info */}
       <div className="p-3 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-[11px] text-zinc-400 flex items-center justify-between">
-        <span className="truncate">Project: {activeProject?.name || 'Default'}</span>
+        <span className="font-mono text-[10px] text-zinc-400">Vault v1.0</span>
         <button
           type="button"
           onClick={() => setShowSyncModal(true)}
@@ -948,7 +1241,7 @@ export default function App() {
     <div className="flex flex-col h-screen w-screen bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 overflow-hidden font-sans">
       {/* Top Global Navigation Bar (Mobile & Desktop) */}
       <header className="h-12 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-center justify-between px-3 sm:px-4 z-20 flex-shrink-0 shadow-2xs">
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-4">
           {/* Mobile hamburger menu toggle */}
           <button
             type="button"
@@ -960,22 +1253,61 @@ export default function App() {
             <Menu className="w-5 h-5" />
           </button>
 
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-md bg-indigo-600 flex items-center justify-center text-white font-bold text-xs shadow-2xs">
-              D
-            </div>
-            <span className="font-bold text-xs sm:text-sm tracking-tight text-zinc-900 dark:text-white">
-              DevDoc Vault
-            </span>
-            <span className="text-[9px] px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-mono border border-indigo-200/60 dark:border-indigo-800/40">
-              {activeStorageMode === 'server' ? 'SQLite' : 'Offline'}
-            </span>
-          </div>
-
-          <span className="hidden sm:inline-block text-[11px] px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 font-medium truncate max-w-[200px]">
-            {activeProject ? activeProject.name : 'No Project'}
-          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setCurrentPage('projects');
+              setIsOverviewActive(true);
+            }}
+            className="font-bold text-sm tracking-tight text-zinc-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+            title="Go to Projects Overview"
+          >
+            DevDoc Vault
+          </button>
         </div>
+
+        {/* Top-Level Project Navigation Links (Docs | To-Do) */}
+        {currentPage === 'documents' && activeProject && (
+          <div className="flex items-center bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-lg text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setProjectSection('docs');
+                setIsOverviewActive(false);
+                if (!selectedDocId && documents.length > 0) {
+                  handleSelectDoc(documents[0].id);
+                }
+              }}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-md transition ${
+                projectSection === 'docs' && !isOverviewActive
+                  ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+              }`}
+              title="Project Documents"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Docs</span>
+              <span className="text-[10px] opacity-75 font-mono">({documents.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setProjectSection('todos');
+                setIsOverviewActive(false);
+              }}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-md transition ${
+                projectSection === 'todos' && !isOverviewActive
+                  ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+              }`}
+              title="Project To-Do List"
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+              <span>To-Do</span>
+              <span className="text-[10px] opacity-75 font-mono">({allProjectTodos.length})</span>
+            </button>
+          </div>
+        )}
 
         <div className="flex items-center gap-2">
           {/* Device Sync & Work Conversion Button */}
@@ -1027,7 +1359,9 @@ export default function App() {
             isMobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >
-          {renderSidebarContent(true)}
+          {currentPage === 'projects'
+            ? renderProjectsSidebar(true)
+            : renderDocumentsSidebar(true)}
         </aside>
 
         {/* Desktop Left Sidebar */}
@@ -1037,7 +1371,11 @@ export default function App() {
           } overflow-hidden`}
         >
           {isSidebarOpen ? (
-            renderSidebarContent(false)
+            currentPage === 'projects' ? (
+              renderProjectsSidebar(false)
+            ) : (
+              renderDocumentsSidebar(false)
+            )
           ) : (
             /* Collapsed rail for desktop */
             <div className="w-12 flex flex-col items-center py-3 h-full justify-between flex-shrink-0 bg-white dark:bg-zinc-900">
@@ -1046,7 +1384,7 @@ export default function App() {
                   type="button"
                   onClick={() => setIsSidebarOpen(true)}
                   className="p-2 rounded-lg text-zinc-600 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition shadow-2xs"
-                  title="Expand Projects & Documents"
+                  title="Expand sidebar"
                   id="expand-sidebar-btn"
                 >
                   <PanelLeftOpen className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
@@ -1054,35 +1392,54 @@ export default function App() {
 
                 <div className="w-6 h-px bg-zinc-200 dark:bg-zinc-800" />
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsSidebarOpen(true);
-                    handleSelectOverview();
-                  }}
-                  className="w-7 h-7 rounded-md bg-indigo-600 flex items-center justify-center text-white text-xs font-bold shadow-2xs hover:opacity-90 transition"
-                  title="Project Overview & Scorecard"
-                >
-                  <Award className="w-4 h-4 text-white" />
-                </button>
+                {currentPage === 'projects' ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowNewProjectModal(true)}
+                    className="p-1.5 rounded-lg text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition"
+                    title="Create New Project"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsSidebarOpen(true);
+                        handleSelectOverview();
+                      }}
+                      className="w-7 h-7 rounded-md bg-indigo-600 flex items-center justify-center text-white text-xs font-bold shadow-2xs hover:opacity-90 transition"
+                      title="Project Overview & Scorecard"
+                    >
+                      <Award className="w-4 h-4 text-white" />
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleStartNewDoc()}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition"
-                  title="Create New Document"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStartNewDoc()}
+                      className="p-1.5 rounded-lg text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition"
+                      title="Create New Document"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
               </div>
 
               <div
                 className="flex flex-col items-center gap-1 text-zinc-400 cursor-pointer hover:text-zinc-600 dark:hover:text-zinc-200 transition"
                 onClick={() => setIsSidebarOpen(true)}
-                title={`Active: ${activeProject?.name || 'Project'} (${documents.length} docs)`}
+                title={
+                  currentPage === 'projects'
+                    ? `${projects.length} projects`
+                    : `Active: ${activeProject?.name || 'Project'} (${documents.length} docs)`
+                }
               >
                 <FolderGit2 className="w-4 h-4" />
-                <span className="text-[9px] font-mono">{documents.length}</span>
+                <span className="text-[9px] font-mono">
+                  {currentPage === 'projects' ? projects.length : documents.length}
+                </span>
               </div>
             </div>
           )}
@@ -1091,7 +1448,48 @@ export default function App() {
         {/* Center Main Content Area: Overview or Document Editor */}
         <main className="flex-1 overflow-hidden p-2 sm:p-4">
           <div className="h-full rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-2xs flex flex-col">
-            {isOverviewActive && activeProject ? (
+            {currentPage === 'projects' ? (
+              activeProject ? (
+                <ProjectOverview
+                  project={activeProject}
+                  documents={documents}
+                  folders={folders}
+                  onSelectDoc={handleSelectDoc}
+                  onCreateDocWithTemplate={handleCreateDocWithTemplate}
+                  onCreateDocWithStage={handleCreateDocWithStage}
+                  onCreateFolder={() => setShowCreateFolderModal(true)}
+                  onRenameProject={() => handleOpenRenameProject(activeProject)}
+                  onDeleteProject={() => handleOpenDeleteProject(activeProject)}
+                  onOpenDocuments={() => setCurrentPage('documents')}
+                  storageMode={activeStorageMode}
+                />
+              ) : projects.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center p-6 sm:p-8">
+                  <FolderGit2 className="w-12 h-12 text-zinc-300 dark:text-zinc-700 mb-3" />
+                  <h3 className="text-base font-semibold text-zinc-800 dark:text-zinc-200">
+                    No Projects Available
+                  </h3>
+                  <p className="text-xs text-zinc-400 max-w-sm mt-1 mb-5">
+                    Create a new engineering project to organize your architecture decisions, runbooks, and specifications.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewProjectModal(true)}
+                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Create First Project</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="h-full flex flex-col items-center justify-center text-center p-6 sm:p-8">
+                  <FolderGit2 className="w-10 h-10 text-zinc-300 dark:text-zinc-700 mb-3" />
+                  <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+                    Select a project to view its overview
+                  </h3>
+                </div>
+              )
+            ) : isOverviewActive && activeProject ? (
               <ProjectOverview
                 project={activeProject}
                 documents={documents}
@@ -1102,7 +1500,32 @@ export default function App() {
                 onCreateFolder={() => setShowCreateFolderModal(true)}
                 onRenameProject={() => handleOpenRenameProject(activeProject)}
                 onDeleteProject={() => handleOpenDeleteProject(activeProject)}
+                onOpenDocuments={() => {
+                  setCurrentPage('documents');
+                  setProjectSection('docs');
+                  setIsOverviewActive(false);
+                }}
+                onOpenTodos={() => {
+                  setCurrentPage('documents');
+                  setProjectSection('todos');
+                  setIsOverviewActive(false);
+                }}
+                todoCount={allProjectTodos.length}
                 storageMode={activeStorageMode}
+              />
+            ) : projectSection === 'todos' && activeProject ? (
+              <ProjectTodoList
+                project={activeProject}
+                folders={folders}
+                documents={documents}
+                todos={allProjectTodos}
+                selectedFolderId={selectedTodoFolderId}
+                onSelectFolder={setSelectedTodoFolderId}
+                onToggleTodo={handleToggleTodo}
+                onCreateTodo={handleCreateTodo}
+                onDeleteTodo={handleDeleteTodo}
+                onNavigateToDoc={handleNavigateToDocFromTodo}
+                onOpenCreateFolderModal={() => setShowCreateFolderModal(true)}
               />
             ) : isCreatingDoc || selectedDocument ? (
               <DocumentEditor

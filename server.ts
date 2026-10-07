@@ -35,6 +35,12 @@ import {
   deleteAttachment,
 } from './app/actions/attachments';
 import {
+  getTodosByProject,
+  createTodo,
+  updateTodo,
+  deleteTodo,
+} from './app/actions/todos';
+import {
   exportFullVault,
   importVaultBundle,
   processSyncPush,
@@ -476,6 +482,30 @@ async function startServer() {
   app.delete('/api/attachments/:id', async (req, res) => {
     const { id } = req.params;
     const result = await deleteAttachment(id);
+    res.status(result.success ? 200 : 404).json(result);
+  });
+
+  // Standalone Project & Component Todos
+  app.get('/api/projects/:projectId/todos', async (req, res) => {
+    const { projectId } = req.params;
+    const result = await getTodosByProject(projectId);
+    res.status(result.success ? 200 : 500).json(result);
+  });
+
+  app.post('/api/todos', async (req, res) => {
+    const result = await createTodo(req.body);
+    res.status(result.success ? 201 : 400).json(result);
+  });
+
+  app.patch('/api/todos/:id', async (req, res) => {
+    const { id } = req.params;
+    const result = await updateTodo({ id, ...req.body });
+    res.status(result.success ? 200 : 400).json(result);
+  });
+
+  app.delete('/api/todos/:id', async (req, res) => {
+    const { id } = req.params;
+    const result = await deleteTodo(id);
     res.status(result.success ? 200 : 404).json(result);
   });
 

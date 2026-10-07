@@ -11,11 +11,14 @@ import type {
   Project,
   ProjectCategory,
   LifecycleStage,
+  TodoItem,
+  CreateTodoInput,
+  UpdateTodoInput,
 } from '@/types/vault';
 import { extractFrontmatter } from './frontmatter';
 
 const DB_NAME = 'DevDocVaultOffline';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 /**
  * Open or upgrade the client-side IndexedDB
@@ -49,6 +52,11 @@ function openIndexedDB(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('attachments')) {
         const attStore = db.createObjectStore('attachments', { keyPath: 'id' });
         attStore.createIndex('document_id', 'document_id', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('todos')) {
+        const todoStore = db.createObjectStore('todos', { keyPath: 'id' });
+        todoStore.createIndex('project_id', 'project_id', { unique: false });
+        todoStore.createIndex('folder_id', 'folder_id', { unique: false });
       }
     };
 
@@ -390,6 +398,57 @@ export async function saveLocalDocument(
 
 export async function deleteLocalDocument(id: string): Promise<void> {
   await deleteFromStore('documents', id);
+}
+
+// ==========================================
+// Standalone Project & Component Todos
+// ==========================================
+
+export async function getLocalTodos(projectId?: string): Promise<TodoItem[]> {
+  const allTodos = await getAllFromStore<TodoItem>('todos');
+  return allTodos
+    .filter((t) => (!projectId ? true : t.project_id === projectId))
+    .sort((a, b) => Number(a.completed) - Number(b.completed) || b.created_at.localeCompare(a.created_at));
+}
+
+export async function getLocalTodo(id: string): Promise<TodoItem | null> {
+  const db = await openIndexedDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('todos', 'readonly');
+    const store = tx.objectStore('todos');
+    const req = store.get(id);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function createLocalTodo(data: CreateTodoInput): Promise<TodoItem> {
+  const id = crypto.randomUUID ? crypto.randomUUID() : `todo-${Date.now()}`;
+  const now = new Date().toISOString();
+  const todo: TodoItem = {
+    id,
+    project_id: data.project_id,
+    folder_id: data.folder_id || null,
+    document_id: data.document_id || null,
+    text: data.text.trim(),
+    completed: false,
+    source: 'standalone',
+    created_at: now,
+    updated_at: now,
+  };
+  await putToStore('todos', todo);
+  return todo;
+}
+
+export async function saveLocalTodo(todo: TodoItem): Promise<TodoItem> {
+  const now = new Date().toISOString();
+  const updated = { ...todo, updated_at: now };
+  await putToStore('todos', updated);
+  return updated;
+}
+
+export async function deleteLocalTodo(id: string): Promise<void> {
+  await deleteFromStore('todos', id);
 }
 
 // ==========================================

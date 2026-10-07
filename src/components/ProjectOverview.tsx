@@ -21,6 +21,7 @@ import {
   Trash2,
   Folder as FolderIcon,
   FolderPlus,
+  CheckSquare,
 } from 'lucide-react';
 import {
   type Project,
@@ -43,6 +44,9 @@ interface ProjectOverviewProps {
   onCreateFolder?: () => void;
   onRenameProject?: () => void;
   onDeleteProject?: () => void;
+  onOpenDocuments?: () => void;
+  onOpenTodos?: () => void;
+  todoCount?: number;
   storageMode: 'server' | 'local';
 }
 
@@ -62,6 +66,9 @@ export const ProjectOverview: React.FC<ProjectOverviewProps> = ({
   onCreateFolder,
   onRenameProject,
   onDeleteProject,
+  onOpenDocuments,
+  onOpenTodos,
+  todoCount,
   storageMode,
 }) => {
   const [showExportModal, setShowExportModal] = useState(false);
@@ -240,6 +247,28 @@ export const ProjectOverview: React.FC<ProjectOverviewProps> = ({
             <span className="hidden sm:inline">Export Case Study</span>
             <span className="sm:hidden">Export</span>
           </button>
+          {onOpenDocuments && (
+            <button
+              type="button"
+              onClick={onOpenDocuments}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold border border-indigo-200/80 dark:border-indigo-800/60 shadow-2xs transition"
+              title="Browse documents in this project"
+            >
+              <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <span>Browse Documents ({documents.length}) →</span>
+            </button>
+          )}
+          {onOpenTodos && (
+            <button
+              type="button"
+              onClick={onOpenTodos}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-xs font-semibold border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs transition"
+              title="View to-do tasks for this project"
+            >
+              <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <span>To-Do List {todoCount !== undefined ? `(${todoCount})` : ''} →</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onCreateDocWithStage('architecture')}
