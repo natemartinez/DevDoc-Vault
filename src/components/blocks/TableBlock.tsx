@@ -1,5 +1,7 @@
 import React from 'react';
 import { Plus, Trash2, Sparkles } from 'lucide-react';
+import { MarkdownText } from '../MarkdownText';
+import { parseTable, serializeTable } from '../../lib/table';
 
 interface TableBlockProps {
   content: string;
@@ -35,40 +37,6 @@ const PRESETS = [
 | Background Jobs | 99.5% | < 5s Queue | < 1m |`,
   },
 ];
-
-function parseTable(raw: string): { headers: string[]; rows: string[][] } {
-  const lines = raw.split('\n').filter((l) => l.trim().startsWith('|'));
-  if (lines.length < 2) {
-    return {
-      headers: ['Metric / Feature', 'Option A', 'Option B'],
-      rows: [['Latency', 'Fast', 'Moderate']],
-    };
-  }
-
-  const parseRow = (line: string) =>
-    line
-      .trim()
-      .replace(/^\|/, '')
-      .replace(/\|$/, '')
-      .split('|')
-      .map((c) => c.trim());
-
-  const headers = parseRow(lines[0]);
-  const dataLines = lines.slice(1).filter((l) => !l.includes('---'));
-  const rows = dataLines.map(parseRow);
-
-  return { headers, rows };
-}
-
-function serializeTable(headers: string[], rows: string[][]): string {
-  const headerLine = `| ${headers.join(' | ')} |`;
-  const separatorLine = `| ${headers.map(() => ':---').join(' | ')} |`;
-  const rowLines = rows.map((r) => {
-    const padded = headers.map((_, i) => r[i] || '');
-    return `| ${padded.join(' | ')} |`;
-  });
-  return [headerLine, separatorLine, ...rowLines].join('\n');
-}
 
 export const TableBlock: React.FC<TableBlockProps> = ({
   content,
@@ -128,7 +96,7 @@ export const TableBlock: React.FC<TableBlockProps> = ({
                   key={cIdx}
                   className="px-3 py-2 border-r border-zinc-200 dark:border-zinc-800 last:border-r-0 font-bold text-zinc-900 dark:text-zinc-100"
                 >
-                  {h}
+                  <MarkdownText content={h} inline />
                 </th>
               ))}
             </tr>
@@ -144,7 +112,7 @@ export const TableBlock: React.FC<TableBlockProps> = ({
                     key={cIdx}
                     className="px-3 py-2 border-r border-zinc-200 dark:border-zinc-800 last:border-r-0 text-zinc-700 dark:text-zinc-300"
                   >
-                    {row[cIdx] || ''}
+                    <MarkdownText content={row[cIdx] || ''} inline />
                   </td>
                 ))}
               </tr>
@@ -160,7 +128,7 @@ export const TableBlock: React.FC<TableBlockProps> = ({
       {/* Presets & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1 opacity-80 hover:opacity-100 transition-opacity">
         <div className="flex items-center gap-1 flex-wrap">
-          <span className="text-[10px] font-medium text-zinc-400 flex items-center gap-1">
+          <span className="text-[0.625rem] font-medium text-zinc-400 flex items-center gap-1">
             <Sparkles className="w-2.5 h-2.5 text-cyan-500" /> Presets:
           </span>
           {PRESETS.map((p) => (
@@ -168,7 +136,7 @@ export const TableBlock: React.FC<TableBlockProps> = ({
               key={p.id}
               type="button"
               onClick={() => onChange(p.table)}
-              className="text-[10px] px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-cyan-600 font-medium transition"
+              className="text-[0.625rem] px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-cyan-600 font-medium transition"
             >
               {p.label}
             </button>
@@ -179,7 +147,7 @@ export const TableBlock: React.FC<TableBlockProps> = ({
           <button
             type="button"
             onClick={handleAddColumn}
-            className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition"
+            className="flex items-center gap-1 text-[0.625rem] px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition"
           >
             <Plus className="w-2.5 h-2.5 text-cyan-500" />
             <span>Col</span>
@@ -187,7 +155,7 @@ export const TableBlock: React.FC<TableBlockProps> = ({
           <button
             type="button"
             onClick={handleAddRow}
-            className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition"
+            className="flex items-center gap-1 text-[0.625rem] px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition"
           >
             <Plus className="w-2.5 h-2.5 text-cyan-500" />
             <span>Row</span>

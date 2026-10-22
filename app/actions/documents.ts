@@ -260,11 +260,14 @@ export async function renameProject(
  */
 export async function createFolder(
   projectOrData: string | CreateFolderInput,
-  maybeName?: string
+  maybeName?: string,
+  maybeStage?: LifecycleStage
 ): Promise<ServerActionResult<Folder>> {
   try {
     const projectId = typeof projectOrData === 'object' ? projectOrData.project_id : projectOrData;
     const name = typeof projectOrData === 'object' ? projectOrData.name : maybeName;
+    const stage =
+      (typeof projectOrData === 'object' ? projectOrData.stage : maybeStage) || 'architecture';
 
     if (!projectId) {
       return { success: false, error: 'Project ID is required' };
@@ -279,15 +282,16 @@ export async function createFolder(
     const createdAt = new Date().toISOString();
 
     const insertStmt = db.prepare(`
-      INSERT INTO folders (id, project_id, name, created_at)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO folders (id, project_id, name, stage, created_at)
+      VALUES (?, ?, ?, ?, ?)
     `);
-    insertStmt.run(id, projectId, trimmed, createdAt);
+    insertStmt.run(id, projectId, trimmed, stage, createdAt);
 
     const folder: Folder = {
       id,
       project_id: projectId,
       name: trimmed,
+      stage,
       created_at: createdAt,
     };
     return { success: true, data: folder };
@@ -306,7 +310,7 @@ export async function getFoldersByProject(
     }
 
     const db = getDb();
-    const stmt = db.prepare('SELECT id, project_id, name, created_at FROM folders WHERE project_id = ? ORDER BY name ASC');
+    const stmt = db.prepare('SELECT id, project_id, name, stage, created_at FROM folders WHERE project_id = ? ORDER BY stage ASC, name ASC');
     const rows = stmt.all(projectId) as Folder[];
 
     return { success: true, data: rows };
@@ -318,7 +322,8 @@ export async function getFoldersByProject(
 
 export async function renameFolder(
   id: string,
-  name: string
+  name: string,
+  stage?: LifecycleStage
 ): Promise<ServerActionResult<Folder>> {
   try {
     if (!id) {
@@ -330,18 +335,20 @@ export async function renameFolder(
     }
 
     const db = getDb();
-    const existing = db.prepare('SELECT id, project_id, name, created_at FROM folders WHERE id = ?').get(id) as Folder | undefined;
+    const existing = db.prepare('SELECT id, project_id, name, stage, created_at FROM folders WHERE id = ?').get(id) as Folder | undefined;
     if (!existing) {
       return { success: false, error: `Folder not found with ID: ${id}` };
     }
 
-    db.prepare('UPDATE folders SET name = ? WHERE id = ?').run(trimmed, id);
+    const nextStage = stage || existing.stage || 'architecture';
+    db.prepare('UPDATE folders SET name = ?, stage = ? WHERE id = ?').run(trimmed, nextStage, id);
 
     return {
       success: true,
       data: {
         ...existing,
         name: trimmed,
+        stage: nextStage,
       },
     };
   } catch (err: unknown) {

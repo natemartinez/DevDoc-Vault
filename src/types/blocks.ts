@@ -7,7 +7,10 @@ export type BlockType =
   | 'checklist'
   | 'table'
   | 'callout'
-  | 'masked_env';
+  | 'masked_env'
+  | 'code_snippet'
+  | 'image'
+  | 'divider';
 
 export interface DocumentBlock {
   id: string;

@@ -156,32 +156,32 @@ export const TagManager: React.FC<TagManagerProps> = ({
         <div className="flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-zinc-100">
           <Tag className="w-3.5 h-3.5 text-indigo-500" />
           <span>Frontmatter Tags</span>
-          <span className="ml-1 px-1.5 py-0.2 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 text-[10px] font-mono">
+          <span className="ml-1 px-1.5 py-0.2 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 text-[0.625rem] font-mono">
             {tags.length}
           </span>
         </div>
 
-        <div className="flex items-center gap-1 text-[10px] text-zinc-400">
+        <div className="flex items-center gap-1 text-[0.625rem] text-zinc-400">
           <Database className="w-3 h-3 text-emerald-500" />
           <span className="hidden sm:inline">Searchable DB</span>
         </div>
       </div>
 
-      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed -mt-2">
+      <p className="text-[0.6875rem] text-zinc-500 dark:text-zinc-400 leading-relaxed -mt-2">
         Manage taxonomy tags directly inside the Markdown frontmatter header. Tags are indexed in SQLite WAL for instant full-text and taxonomy search.
       </p>
 
       {/* Active Tags Pill List */}
       <div className="flex flex-col gap-2">
-        <span className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300">
+        <span className="text-[0.6875rem] font-medium text-zinc-700 dark:text-zinc-300">
           Active Document Tags ({tags.length})
         </span>
 
         {tags.length === 0 ? (
           <div className="p-3 rounded-lg border border-dashed border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 text-center text-zinc-400">
             <Hash className="w-5 h-5 mx-auto mb-1 opacity-40 text-zinc-500" />
-            <p className="text-[11px]">No tags assigned yet.</p>
-            <p className="text-[10px] text-zinc-500 mt-0.5">
+            <p className="text-[0.6875rem]">No tags assigned yet.</p>
+            <p className="text-[0.625rem] text-zinc-500 mt-0.5">
               Add tags below or select from project suggestions.
             </p>
           </div>
@@ -196,7 +196,7 @@ export const TagManager: React.FC<TagManagerProps> = ({
                     key={`edit-${idx}`}
                     className="flex items-center gap-1 px-2 py-1 rounded-md bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-300 dark:border-indigo-700 shadow-2xs"
                   >
-                    <span className="text-indigo-500 text-[11px] font-mono">#</span>
+                    <span className="text-indigo-500 text-[0.6875rem] font-mono">#</span>
                     <input
                       ref={editInputRef}
                       type="text"
@@ -214,7 +214,7 @@ export const TagManager: React.FC<TagManagerProps> = ({
                           handleCancelEdit();
                         }
                       }}
-                      className="w-24 bg-white dark:bg-zinc-900 px-1 py-0.5 rounded text-[11px] font-medium text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                      className="w-24 bg-white dark:bg-zinc-900 px-1 py-0.5 rounded text-[0.6875rem] font-medium text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                     />
                     <button
                       type="button"
@@ -241,8 +241,8 @@ export const TagManager: React.FC<TagManagerProps> = ({
                   key={`${tag}-${idx}`}
                   className="group flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-md bg-zinc-100 dark:bg-zinc-800/80 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-200/80 dark:border-zinc-700/80 transition shadow-2xs"
                 >
-                  <span className="text-zinc-400 font-mono text-[10px]">#</span>
-                  <span className="font-medium text-[11px]">{tag}</span>
+                  <span className="text-zinc-400 font-mono text-[0.625rem]">#</span>
+                  <span className="font-medium text-[0.6875rem]">{tag}</span>
 
                   <div className="flex items-center gap-0.5 ml-0.5">
                     {/* Inline Edit Trigger */}
@@ -274,7 +274,7 @@ export const TagManager: React.FC<TagManagerProps> = ({
         )}
 
         {editingError && (
-          <div className="flex items-center gap-1 text-[11px] text-rose-500">
+          <div className="flex items-center gap-1 text-[0.6875rem] text-rose-500">
             <AlertCircle className="w-3 h-3" />
             <span>{editingError}</span>
           </div>
@@ -285,13 +285,13 @@ export const TagManager: React.FC<TagManagerProps> = ({
       <div className="flex flex-col gap-1.5 pt-2 border-t border-zinc-100 dark:border-zinc-800/60">
         <label
           htmlFor="add-new-tag-input"
-          className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300"
+          className="text-[0.6875rem] font-medium text-zinc-700 dark:text-zinc-300"
         >
           Add New Tag
         </label>
         <div className="flex items-center gap-1.5">
           <div className="relative flex-1">
-            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-mono text-[11px]">
+            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-mono text-[0.6875rem]">
               #
             </span>
             <input
@@ -325,7 +325,7 @@ export const TagManager: React.FC<TagManagerProps> = ({
         </div>
 
         {inputError && (
-          <div className="flex items-center gap-1 text-[11px] text-rose-500 mt-0.5">
+          <div className="flex items-center gap-1 text-[0.6875rem] text-rose-500 mt-0.5">
             <AlertCircle className="w-3 h-3" />
             <span>{inputError}</span>
           </div>
@@ -336,11 +336,11 @@ export const TagManager: React.FC<TagManagerProps> = ({
       {suggestions.length > 0 && (
         <div className="flex flex-col gap-1.5 pt-2 border-t border-zinc-100 dark:border-zinc-800/60">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300 flex items-center gap-1">
+            <span className="text-[0.6875rem] font-medium text-zinc-700 dark:text-zinc-300 flex items-center gap-1">
               <Sparkles className="w-3 h-3 text-amber-500" />
               <span>Project Suggestions</span>
             </span>
-            <span className="text-[10px] text-zinc-400">Click to add</span>
+            <span className="text-[0.625rem] text-zinc-400">Click to add</span>
           </div>
 
           <div className="flex flex-wrap gap-1">
@@ -349,12 +349,12 @@ export const TagManager: React.FC<TagManagerProps> = ({
                 key={tag}
                 type="button"
                 onClick={() => handleAddTag(tag)}
-                className="flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-50 dark:bg-zinc-900 border border-dashed border-zinc-300 dark:border-zinc-700 hover:border-indigo-400 dark:hover:border-indigo-600 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 text-zinc-600 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 text-[10px] transition"
+                className="flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-50 dark:bg-zinc-900 border border-dashed border-zinc-300 dark:border-zinc-700 hover:border-indigo-400 dark:hover:border-indigo-600 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 text-zinc-600 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 text-[0.625rem] transition"
                 title={`Add tag "${tag}" (used in ${count} document${count > 1 ? 's' : ''})`}
               >
                 <Plus className="w-2.5 h-2.5" />
                 <span>#{tag}</span>
-                <span className="text-[9px] opacity-60 font-mono">({count})</span>
+                <span className="text-[0.5625rem] opacity-60 font-mono">({count})</span>
               </button>
             ))}
           </div>
@@ -362,8 +362,8 @@ export const TagManager: React.FC<TagManagerProps> = ({
       )}
 
       {/* Frontmatter YAML Snippet Preview */}
-      <div className="mt-2 p-2.5 rounded-lg bg-zinc-900 text-zinc-300 border border-zinc-800 font-mono text-[10px]">
-        <div className="flex items-center justify-between mb-1 pb-1 border-b border-zinc-800 text-zinc-500 text-[9px] uppercase tracking-wider">
+      <div className="mt-2 p-2.5 rounded-lg bg-zinc-900 text-zinc-300 border border-zinc-800 font-mono text-[0.625rem]">
+        <div className="flex items-center justify-between mb-1 pb-1 border-b border-zinc-800 text-zinc-500 text-[0.5625rem] uppercase tracking-wider">
           <span>Frontmatter YAML Output</span>
           <span className="flex items-center gap-1 text-emerald-400">
             <CheckCircle2 className="w-2.5 h-2.5" />

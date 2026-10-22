@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "status": "planned",
+  "dryRun": true,
+  "project": {
+    "id": "2032f3ca-b2a5-4353-b7a9-4025f69d5a2e",
+    "name": "DevDoc Vault",
+    "slug": "doc-tracker",
+    "action": "create",
+    "changes": {
+      "name": {
+        "before": null,
+        "after": "DevDoc Vault"
+      },
+      "slug": {
+        "before": null,
+        "after": "doc-tracker"
+      },
+      "description": {
+        "before": null,
+        "after": "Local-first documentation system for tracking software projects across distinct development lifecycle stages."
+      },
+      "category": {
+        "before": null,
+        "after": "active"
+      }
+    }
+  },
+  "changes": [
+    {
+      "kind": "project",
+      "action": "create",
+      "id": "2032f3ca-b2a5-4353-b7a9-4025f69d5a2e",
+      "name": "DevDoc Vault"
+    },
+    {
+      "kind": "folder",
+      "action": "create",
+      "id": "dtf_0f34949b537902ea742258b7",
+      "name": "Architecture",
+      "stage": "architecture"
+    },
+    {
+      "kind": "folder",
+      "action": "create",
+      "id": "dtf_1bfbc6229745a4ef185d4344",
+      "name": "Development",
+      "stage": "development"
+    },
+    {
+      "kind": "folder",
+      "action": "create",
+      "id": "dtf_325a92d58cae3450fbf809fc",
+      "name": "Testing",
+      "stage": "testing"
+    },
+    {
+      "kind": "folder",
+      "action": "create",
+      "id": "dtf_674621ca4b308d25972fec92",
+      "name": "Deployment",
+      "stage": "deployment"
+    },
+    {
+      "kind": "folder",
+      "action": "create",
+      "id": "dtf_6be0a5115982ac787bada342",
+      "name": "Operations",
+      "stage": "operations"
+    },
+    {
+      "kind": "folder",
+      "action": "create",
+      "id": "dtf_819d9a21d14a259cd634aee3",
+      "name": "Notes",
+      "stage": "notes"
+    },
+    {
+      "kind": "document",
+      "action": "create",
+      "id": "dtd_90a6ca79b1055c041ecd4f4f",
+      "name": "DevDoc Vault - Architecture Snapshot",
+      "stage": "architecture",
+      "fields": [
+        "all"
+      ]
+    },
+    {
+      "kind": "document",
+      "action": "create",
+      "id": "dtd_aacf2b40adb68cac3920fc25",
+      "name": "DevDoc Vault - Development Surface",
+      "stage": "development",
+      "fields": [
+        "all"
+      ]
+    },
+    {
+      "kind": "document",
+      "action": "create",
+      "id": "dtd_7df6c6fe739688a6f3222ac6",
+      "name": "DevDoc Vault - Verification and Test Coverage",
+      "stage": "testing",
+      "fields": [
+        "all"
+      ]
+    },
+    {
+      "kind": "document",
+      "action": "create",
+      "id": "dtd_957b7ef98eb1a0087dcc6f0f",
+      "name": "DevDoc Vault - Build and Deployment Configuration",
+      "stage": "deployment",
+      "fields": [
+        "all"
+      ]
+    },
+    {
+      "kind": "document",
+      "action": "create",
+      "id": "dtd_d022ddd4f9b58ba2acd070b5",
+      "name": "DevDoc Vault - Runtime and Operations",
+      "stage": "operations",
+      "fields": [
+        "all"
+      ]
+    },
+    {
+      "kind": "document",
+      "action": "create",
+      "id": "dtd_3cdbef842fcadb00d40dd2ab",
+      "name": "DevDoc Vault - Project Sync Manifest",
+      "stage": "notes",
+      "fields": [
+        "all"
+      ]
+    }
+  ],
+  "stale": [],
+  "warnings": [],
+  "fingerprint": "65763de6271f1291714fd58696a810fe252b409031515bf583eb6ce3e5f58ad7",
+  "counts": {
+    "project": 1,
+    "folder": 6,
+    "document": 6
+  },
+  "tracker": {
+    "root": "/home/swadaddy4life/Documents/dev-projects/Doc-Tracker",
+    "dbPath": "/home/swadaddy4life/Documents/dev-projects/Doc-Tracker/data/vault.db",
+    "configPath": null
+  }
+}

@@ -5,6 +5,73 @@ function generateId(): string {
 }
 
 /**
+ * Parses code fence headers with language and optional metadata attributes
+ * (e.g. ```python title="calc" file="src/calc.py" line="35" desc="Calculation logic")
+ */
+export function parseFenceAttributes(headerLine: string): {
+  isSnippet: boolean;
+  language: string;
+  title?: string;
+  filePath?: string;
+  lineNumber?: string;
+  description?: string;
+  codeTheme?: string;
+} {
+  const raw = headerLine.replace(/^```/, '').trim();
+  if (!raw) return { isSnippet: false, language: '' };
+
+  const firstTokenMatch = raw.match(/^([a-zA-Z0-9_#-]+)/);
+  const firstToken = firstTokenMatch ? firstTokenMatch[1] : '';
+
+  // Extract key="value", key='value', or key=value
+  const attrRegex = /([a-zA-Z0-9_-]+)=["']([^"']*)["']|([a-zA-Z0-9_-]+)=([^\s]+)/g;
+  const attrs: Record<string, string> = {};
+  let match: RegExpExecArray | null;
+  while ((match = attrRegex.exec(raw)) !== null) {
+    const key = (match[1] || match[3]).toLowerCase();
+    const value = (match[2] || match[4] || '').replace(/&quot;/g, '"');
+    attrs[key] = value;
+  }
+
+  const isSnippet =
+    firstToken.toLowerCase() === 'snippet' ||
+    Boolean(
+      attrs['file'] ||
+      attrs['filepath'] ||
+      attrs['path'] ||
+      attrs['line'] ||
+      attrs['linenumber'] ||
+      attrs['title'] ||
+      attrs['name'] ||
+      attrs['desc'] ||
+      attrs['description'] ||
+      attrs['theme'] ||
+      attrs['codetheme']
+    );
+
+  const language =
+    attrs['lang'] ||
+    attrs['language'] ||
+    (firstToken.toLowerCase() === 'snippet' ? 'typescript' : firstToken) ||
+    'python';
+  const title = attrs['title'] || attrs['name'];
+  const filePath = attrs['file'] || attrs['filepath'] || attrs['path'];
+  const lineNumber = attrs['line'] || attrs['linenumber'];
+  const description = attrs['desc'] || attrs['description'];
+  const codeTheme = attrs['theme'] || attrs['codetheme'];
+
+  return {
+    isSnippet,
+    language,
+    title,
+    filePath,
+    lineNumber,
+    description,
+    codeTheme,
+  };
+}
+
+/**
  * Creates a pre-populated default block with ready-to-use foundation content.
  */
 export function createDefaultBlock(type: BlockType): DocumentBlock {
@@ -97,12 +164,48 @@ DATABASE_URL="data/vault.db"
 API_SECRET_KEY="sk_live_encrypted_production_key"`,
       };
 
+    case 'code_snippet':
+      return {
+        id,
+        type: 'code_snippet',
+        title: 'calculate_pitch_trajectory',
+        content: `def calculate_pitch_trajectory(release_speed: float, spin_axis: float, spin_rate: float) -> TrajectoryResult:
+    """
+    Computes real-time Statcast pitch break and aerodynamic drag
+    across the 60.5ft home plate traversal window.
+    """
+    drag_coeff = compute_magnus_drag(spin_axis, spin_rate)
+    return solve_bivariate_trajectory(release_speed, drag_coeff)`,
+        meta: {
+          language: 'python',
+          filePath: 'backend/engine/pitching_engine/calculations.py',
+          lineNumber: '35',
+          description: 'Calculates aerodynamic Magnus drag and plate crossing coordinates.',
+          codeTheme: 'one-dark',
+        },
+      };
+
     case 'heading':
       return {
         id,
         type: 'heading',
         content: 'Section Heading',
         meta: { level: 2 },
+      };
+
+    case 'image':
+      return {
+        id,
+        type: 'image',
+        content: '',
+        meta: { alt: '' },
+      };
+
+    case 'divider':
+      return {
+        id,
+        type: 'divider',
+        content: '',
       };
 
     case 'text':
@@ -211,6 +314,49 @@ export function markdownToBlocks(contentMd: string): DocumentBlock[] {
       }
     }
 
+    // 4. Code snippet block (e.g. ```python title="..." file="..." or ```snippet ...)
+    if (trimmed.startsWith('```')) {
+      const snippetMeta = parseFenceAttributes(trimmed);
+      if (snippetMeta.isSnippet) {
+        const codeLines: string[] = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith('```')) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        i++; // skip closing ```
+        blocks.push({
+          id: generateId(),
+          type: 'code_snippet',
+          title: snippetMeta.title || 'Code Snippet',
+          content: codeLines.join('\n').trim(),
+          meta: {
+            language: snippetMeta.language || 'python',
+            filePath: snippetMeta.filePath || '',
+            lineNumber: snippetMeta.lineNumber || '',
+            description: snippetMeta.description || '',
+            codeTheme: snippetMeta.codeTheme || 'one-dark',
+          },
+        });
+        continue;
+      }
+
+      // 4b. Generic fenced code block (unlabeled or unsupported language)
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      i++; // skip closing ```
+      blocks.push({
+        id: generateId(),
+        type: 'text',
+        content: '```\n' + codeLines.join('\n') + '\n```',
+      });
+      continue;
+    }
+
     // 4. Callout (> [!NOTE], > [!TIP], > [!WARNING], > [!IMPORTANT], > [!CAUTION])
     if (trimmed.startsWith('>')) {
       const calloutLines: string[] = [];
@@ -260,7 +406,32 @@ export function markdownToBlocks(contentMd: string): DocumentBlock[] {
       continue;
     }
 
-    // 5. Headings (# H1, ## H2, ### H3)
+    // 5. Horizontal rules / dividers (---, ***, ___)
+    if (/^([-*_])(?:\s*\1){2,}$/.test(trimmed)) {
+      blocks.push({
+        id: generateId(),
+        type: 'divider',
+        content: '',
+      });
+      i++;
+      continue;
+    }
+
+    // 5b. Standalone image (![alt](src) or ![alt](src "caption"))
+    const imageMatch = trimmed.match(/^!\[([^\]]*)\]\((\S+?)(?:\s+["']([^"']*)["'])?\)$/);
+    if (imageMatch) {
+      blocks.push({
+        id: generateId(),
+        type: 'image',
+        title: imageMatch[3] || undefined,
+        content: imageMatch[2],
+        meta: { alt: imageMatch[1] },
+      });
+      i++;
+      continue;
+    }
+
+    // 6. Headings (# H1, ## H2, ### H3)
     const headingMatch = line.match(/^(#{1,3})\s+(.*)$/);
     if (headingMatch) {
       const level = headingMatch[1].length;
@@ -334,12 +505,44 @@ export function markdownToBlocks(contentMd: string): DocumentBlock[] {
           }
         }
 
+        // If next block is code snippet fence
+        if (
+          nextTrimmed.startsWith('```') &&
+          !nextTrimmed.startsWith('```mermaid') &&
+          !nextTrimmed.startsWith('```env')
+        ) {
+          const snippetMeta = parseFenceAttributes(nextTrimmed);
+          if (snippetMeta.isSnippet) {
+            i = peek + 1;
+            const snippetLines: string[] = [];
+            while (i < lines.length && !lines[i].trim().startsWith('```')) {
+              snippetLines.push(lines[i]);
+              i++;
+            }
+            i++; // skip closing ```
+            blocks.push({
+              id: generateId(),
+              type: 'code_snippet',
+              title: snippetMeta.title || headingText,
+              content: snippetLines.join('\n').trim(),
+              meta: {
+                language: snippetMeta.language || 'python',
+                filePath: snippetMeta.filePath || '',
+                lineNumber: snippetMeta.lineNumber || '',
+                description: snippetMeta.description || '',
+                codeTheme: snippetMeta.codeTheme || 'one-dark',
+              },
+            });
+            continue;
+          }
+        }
+
         // If next block is checklist
         if (/^[-*+]\s+\[[ xX]\]/.test(nextTrimmed)) {
           i = peek;
           const checkLines: string[] = [];
           while (i < lines.length && /^[-*+]\s+\[[ xX]\]/.test(lines[i].trim())) {
-            checkLines.push(lines[i].trim());
+            checkLines.push(lines[i].replace(/\s+$/, ''));
             i++;
           }
           blocks.push({
@@ -384,13 +587,12 @@ export function markdownToBlocks(contentMd: string): DocumentBlock[] {
     if (/^[-*+]\s+\[[ xX]\]/.test(trimmed)) {
       const checkLines: string[] = [];
       while (i < lines.length && /^[-*+]\s+\[[ xX]\]/.test(lines[i].trim())) {
-        checkLines.push(lines[i].trim());
+        checkLines.push(lines[i].replace(/\s+$/, ''));
         i++;
       }
       blocks.push({
         id: generateId(),
         type: 'checklist',
-        title: 'Checklist',
         content: checkLines.join('\n'),
       });
       continue;
@@ -406,7 +608,6 @@ export function markdownToBlocks(contentMd: string): DocumentBlock[] {
       blocks.push({
         id: generateId(),
         type: 'table',
-        title: 'Table',
         content: tableLines.join('\n'),
       });
       continue;
@@ -433,6 +634,14 @@ export function markdownToBlocks(contentMd: string): DocumentBlock[] {
         type: 'text',
         content: textLines.join('\n'),
       });
+    } else {
+      // Safety fallback: always consume the current line so parsing cannot stall
+      blocks.push({
+        id: generateId(),
+        type: 'text',
+        content: line,
+      });
+      i++;
     }
   }
 
@@ -517,6 +726,34 @@ export function blocksToMarkdown(blocks: DocumentBlock[], frontmatter?: string):
         }
         parts.push('```env\n' + block.content.trim() + '\n```');
         parts.push('');
+        break;
+      }
+
+      case 'code_snippet': {
+        const lang = block.meta?.language || 'python';
+        const titleAttr = block.title ? ` title="${block.title.replace(/"/g, '&quot;')}"` : '';
+        const fileAttr = block.meta?.filePath ? ` file="${block.meta.filePath}"` : '';
+        const lineAttr = block.meta?.lineNumber ? ` line="${block.meta.lineNumber}"` : '';
+        const descAttr = block.meta?.description ? ` desc="${block.meta.description.replace(/"/g, '&quot;')}"` : '';
+        const themeAttr = block.meta?.codeTheme ? ` theme="${block.meta.codeTheme}"` : '';
+        parts.push(`\`\`\`${lang}${titleAttr}${fileAttr}${lineAttr}${descAttr}${themeAttr}\n${block.content.trim()}\n\`\`\``);
+        parts.push('');
+        break;
+      }
+
+      case 'divider': {
+        parts.push('---');
+        parts.push('');
+        break;
+      }
+
+      case 'image': {
+        if (block.content.trim()) {
+          const alt = String(block.meta?.alt ?? '').replace(/]/g, '\\]');
+          const caption = block.title ? ` "${block.title.replace(/"/g, '&quot;')}"` : '';
+          parts.push(`![${alt}](${block.content.trim()}${caption})`);
+          parts.push('');
+        }
         break;
       }
 

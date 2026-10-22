@@ -42,10 +42,10 @@ describe('Folder Directory Hierarchy Template', () => {
   });
 
   it('should maintain backward compatibility for STANDING_OUT_TEMPLATES while exposing ALL_TEMPLATES', () => {
-    // 5 core scorecard pillars must remain exactly 5
+    // 5 core engineering templates must remain exactly 5
     assert.strictEqual(STANDING_OUT_TEMPLATES.length, 5);
 
-    // ALL_TEMPLATES includes the 5 scorecard templates + the folder hierarchy template
+    // ALL_TEMPLATES includes the 5 engineering templates + the folder hierarchy template
     assert.strictEqual(ALL_TEMPLATES.length, 6);
     assert.ok(ALL_TEMPLATES.some((t) => t.id === 'folder-hierarchy'));
     assert.ok(ALL_TEMPLATES.some((t) => t.id === 'adr-tradeoffs'));

@@ -227,7 +227,7 @@ export const SnippetCarousel: React.FC<SnippetCarouselProps> = ({
           <button
             type="button"
             onClick={() => setIsCollapsed(false)}
-            className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 mr-2 flex-shrink-0 transition"
+            className="flex items-center gap-1 text-[0.6875rem] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 mr-2 flex-shrink-0 transition"
             title="Expand component carousel"
           >
             <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
@@ -246,7 +246,7 @@ export const SnippetCarousel: React.FC<SnippetCarouselProps> = ({
                   onClick={() =>
                     onInsertSnippet(item.snippet, item.selectOffsetStart, item.selectOffsetEnd)
                   }
-                  className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-600 dark:hover:text-indigo-400 text-zinc-700 dark:text-zinc-300 text-[11px] font-medium shadow-2xs transition"
+                  className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-600 dark:hover:text-indigo-400 text-zinc-700 dark:text-zinc-300 text-[0.6875rem] font-medium shadow-2xs transition"
                   title={`Insert ${item.title} at cursor`}
                 >
                   <Icon className={`w-3 h-3 ${item.colorClass}`} />
@@ -259,11 +259,11 @@ export const SnippetCarousel: React.FC<SnippetCarouselProps> = ({
               <button
                 type="button"
                 onClick={onOpenMermaidStudio}
-                className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950/40 border border-purple-200/80 dark:border-purple-800/60 hover:bg-purple-100 text-purple-700 dark:text-purple-300 text-[11px] font-medium shadow-2xs transition"
-                title="Open Interactive Mermaid Studio"
+                className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950/40 border border-purple-200/80 dark:border-purple-800/60 hover:bg-purple-100 text-purple-700 dark:text-purple-300 text-[0.6875rem] font-medium shadow-2xs transition"
+                title="Open Visual Diagram Builder"
               >
                 <Layers className="w-3 h-3 text-purple-600 dark:text-purple-400" />
-                <span>Mermaid Studio</span>
+                <span>Diagram Builder</span>
               </button>
             )}
           </div>
@@ -272,7 +272,7 @@ export const SnippetCarousel: React.FC<SnippetCarouselProps> = ({
         <button
           type="button"
           onClick={() => setIsCollapsed(false)}
-          className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50 transition flex-shrink-0"
+          className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.6875rem] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/50 transition flex-shrink-0"
           title="Expand carousel cards"
           id="expand-snippet-carousel-btn"
         >
@@ -288,7 +288,7 @@ export const SnippetCarousel: React.FC<SnippetCarouselProps> = ({
       {/* Carousel Top Controls */}
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+          <div className="flex items-center gap-1 text-[0.6875rem] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
             <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
             <span>Insert Component Carousel</span>
           </div>
@@ -300,7 +300,7 @@ export const SnippetCarousel: React.FC<SnippetCarouselProps> = ({
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-2 py-0.5 rounded-full text-[10px] font-medium transition ${
+                className={`px-2 py-0.5 rounded-full text-[0.625rem] font-medium transition ${
                   selectedCategory === cat
                     ? 'bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 font-semibold'
                     : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60'
@@ -337,7 +337,7 @@ export const SnippetCarousel: React.FC<SnippetCarouselProps> = ({
           <button
             type="button"
             onClick={() => setIsCollapsed(true)}
-            className="flex items-center gap-1 px-2 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-[11px] font-medium shadow-2xs transition ml-1"
+            className="flex items-center gap-1 px-2 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-[0.6875rem] font-medium shadow-2xs transition ml-1"
             title="Collapse component carousel"
             id="collapse-snippet-carousel-btn"
           >
@@ -366,7 +366,7 @@ export const SnippetCarousel: React.FC<SnippetCarouselProps> = ({
                     <Icon className={`w-4 h-4 ${item.colorClass}`} />
                   </div>
                   <span
-                    className={`text-[9px] px-1.5 py-0.5 rounded-full font-mono font-medium ${item.badgeClass}`}
+                    className={`text-[0.5625rem] px-1.5 py-0.5 rounded-full font-mono font-medium ${item.badgeClass}`}
                   >
                     {item.category}
                   </span>
@@ -375,7 +375,7 @@ export const SnippetCarousel: React.FC<SnippetCarouselProps> = ({
                 <h4 className="text-xs font-bold text-zinc-800 dark:text-zinc-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
                   {item.title}
                 </h4>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 line-clamp-2 leading-relaxed">
+                <p className="text-[0.6875rem] text-zinc-500 dark:text-zinc-400 mt-1 line-clamp-2 leading-relaxed">
                   {item.description}
                 </p>
               </div>
@@ -386,7 +386,7 @@ export const SnippetCarousel: React.FC<SnippetCarouselProps> = ({
                   onClick={() =>
                     onInsertSnippet(item.snippet, item.selectOffsetStart, item.selectOffsetEnd)
                   }
-                  className="flex-1 flex items-center justify-center gap-1 py-1 px-2 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-indigo-600 hover:text-white text-zinc-700 dark:text-zinc-200 text-[11px] font-medium transition shadow-2xs"
+                  className="flex-1 flex items-center justify-center gap-1 py-1 px-2 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-indigo-600 hover:text-white text-zinc-700 dark:text-zinc-200 text-[0.6875rem] font-medium transition shadow-2xs"
                   title="Insert into document at cursor"
                 >
                   <Plus className="w-3 h-3" />
@@ -397,11 +397,11 @@ export const SnippetCarousel: React.FC<SnippetCarouselProps> = ({
                   <button
                     type="button"
                     onClick={onOpenMermaidStudio}
-                    className="flex items-center gap-1 py-1 px-2 rounded-lg bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 text-[11px] font-medium border border-purple-200/80 dark:border-purple-800/60 transition"
-                    title="Open Interactive Diagram Studio"
+                    className="flex items-center gap-1 py-1 px-2 rounded-lg bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 text-[0.6875rem] font-medium border border-purple-200/80 dark:border-purple-800/60 transition"
+                    title="Open Visual Diagram Builder"
                   >
                     <Layers className="w-3 h-3" />
-                    <span>Studio</span>
+                    <span>Build</span>
                   </button>
                 )}
               </div>

@@ -116,8 +116,8 @@ export const AttachmentUploader: React.FC<AttachmentUploaderProps> = ({
             <p className="text-xs font-medium text-zinc-700 dark:text-zinc-200">
               Drag and drop files here or <span className="text-indigo-600 dark:text-indigo-400 underline">browse</span>
             </p>
-            <p className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-0.5">
-              Saved locally to <code className="text-[10px] bg-zinc-200 dark:bg-zinc-800 px-1 rounded">/vault_assets/</code> • Auto-inserts markdown links
+            <p className="text-[0.6875rem] text-zinc-400 dark:text-zinc-500 mt-0.5">
+              Saved locally to <code className="text-[0.625rem] bg-zinc-200 dark:bg-zinc-800 px-1 rounded">/vault_assets/</code> • Auto-inserts markdown links
             </p>
           </div>
         )}
@@ -163,7 +163,7 @@ export const AttachmentUploader: React.FC<AttachmentUploaderProps> = ({
                       <p className="font-medium text-zinc-800 dark:text-zinc-200 truncate">
                         {att.filename}
                       </p>
-                      <p className="text-[10px] text-zinc-400">
+                      <p className="text-[0.625rem] text-zinc-400">
                         {(att.byte_size / 1024).toFixed(1)} KB • {att.mime_type}
                       </p>
                     </div>
@@ -174,7 +174,7 @@ export const AttachmentUploader: React.FC<AttachmentUploaderProps> = ({
                       <button
                         type="button"
                         onClick={() => onInsertMarkdown(markdownSnippet)}
-                        className="px-2 py-1 rounded bg-zinc-100 dark:bg-zinc-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 hover:text-indigo-600 text-[11px] font-medium transition"
+                        className="px-2 py-1 rounded bg-zinc-100 dark:bg-zinc-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 hover:text-indigo-600 text-[0.6875rem] font-medium transition"
                         title="Insert markdown tag into editor"
                       >
                         Insert

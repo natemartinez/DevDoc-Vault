@@ -1,4 +1,5 @@
 import React from 'react';
+import { MarkdownText } from '../MarkdownText';
 
 interface HeadingBlockProps {
   content: string;
@@ -21,20 +22,20 @@ export const HeadingBlock: React.FC<HeadingBlockProps> = ({
     if (level === 1) {
       return (
         <h1 className="text-xl sm:text-2xl font-bold text-zinc-950 dark:text-white mt-4 mb-2 pb-1 border-b border-zinc-200/60 dark:border-zinc-800/60">
-          {content}
+          <MarkdownText content={content} inline />
         </h1>
       );
     }
     if (level === 2) {
       return (
         <h2 className="text-lg sm:text-xl font-bold text-zinc-900 dark:text-zinc-100 mt-3 mb-1.5">
-          {content}
+          <MarkdownText content={content} inline />
         </h2>
       );
     }
     return (
       <h3 className="text-base sm:text-lg font-semibold text-zinc-800 dark:text-zinc-200 mt-2 mb-1">
-        {content}
+        <MarkdownText content={content} inline />
       </h3>
     );
   }
@@ -54,7 +55,7 @@ export const HeadingBlock: React.FC<HeadingBlockProps> = ({
             key={lvl}
             type="button"
             onClick={() => handleLevelChange(lvl)}
-            className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded transition ${
+            className={`text-[0.625rem] font-mono font-bold px-1.5 py-0.5 rounded transition ${
               level === lvl
                 ? 'bg-white dark:bg-zinc-700 text-indigo-600 dark:text-indigo-400 shadow-2xs'
                 : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'

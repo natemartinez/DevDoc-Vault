@@ -53,6 +53,18 @@ describe('docxExporter', () => {
         title: 'Environment Secrets',
         content: 'PORT=3000\nDB_PATH=data/vault.db',
       },
+      {
+        id: '9',
+        type: 'code_snippet',
+        title: 'calculate_pitch_trajectory',
+        content: 'def calculate_pitch_trajectory():\n    return 42',
+        meta: {
+          language: 'python',
+          filePath: 'backend/engine/pitching_engine/calculations.py',
+          lineNumber: '35',
+          description: 'Calculates aerodynamic Magnus drag.',
+        },
+      },
     ];
 
     const blob = generateDocxBlob(testBlocks, 'Architecture Spec', 'Architecture');
@@ -72,6 +84,10 @@ describe('docxExporter', () => {
     assert.ok(textContent.includes('Comparison Matrix'));
     assert.ok(textContent.includes('Ensure all migrations are run during low traffic.'));
     assert.ok(textContent.includes('Environment Secrets'));
+    assert.ok(textContent.includes('calculate_pitch_trajectory'));
+    assert.ok(textContent.includes('PYTHON'));
+    assert.ok(textContent.includes('backend/engine/pitching_engine/calculations.py'));
+    assert.ok(textContent.includes('Calculates aerodynamic Magnus drag.'));
   });
 });
 

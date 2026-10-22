@@ -30,6 +30,7 @@ export function runMigrations(db: Database.Database): void {
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL,
       name TEXT NOT NULL,
+      stage TEXT NOT NULL DEFAULT 'architecture' CHECK(stage IN ('architecture', 'development', 'testing', 'deployment', 'operations', 'backlog', 'notes')),
       created_at TEXT NOT NULL,
       FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
     );
@@ -97,10 +98,18 @@ export function runMigrations(db: Database.Database): void {
         id TEXT PRIMARY KEY,
         project_id TEXT NOT NULL,
         name TEXT NOT NULL,
+        stage TEXT NOT NULL DEFAULT 'architecture' CHECK(stage IN ('architecture', 'development', 'testing', 'deployment', 'operations', 'backlog', 'notes')),
         created_at TEXT NOT NULL,
         FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
       );
     `);
+
+    // Ensure stage column exists for existing databases and backfill from contained documents
+    const folderColumns = db.prepare("PRAGMA table_info(folders)").all() as { name: string }[];
+    const folderStageAdded = !folderColumns.some((col) => col.name === 'stage');
+    if (folderStageAdded) {
+      db.exec("ALTER TABLE folders ADD COLUMN stage TEXT NOT NULL DEFAULT 'architecture' CHECK(stage IN ('architecture', 'development', 'testing', 'deployment', 'operations', 'backlog', 'notes'))");
+    }
 
     // 3. Documents table with foreign key to projects and folders
     db.exec(`
@@ -123,6 +132,17 @@ export function runMigrations(db: Database.Database): void {
     const documentColumns = db.prepare("PRAGMA table_info(documents)").all() as { name: string }[];
     if (!documentColumns.some((col) => col.name === 'folder_id')) {
       db.exec("ALTER TABLE documents ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL");
+    }
+
+    // Backfill folder stages from their contained documents once the stage column is introduced
+    if (folderStageAdded) {
+      db.exec(`
+        UPDATE folders
+        SET stage = COALESCE(
+          (SELECT d.stage FROM documents d WHERE d.folder_id = folders.id ORDER BY d.updated_at DESC LIMIT 1),
+          'architecture'
+        );
+      `);
     }
 
     // 4. Attachments table with foreign key to documents
@@ -156,6 +176,24 @@ export function runMigrations(db: Database.Database): void {
       );
     `);
 
+    // 6. Archives table for hidden To-Do tasks and checklists
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS archives (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        document_id TEXT,
+        folder_id TEXT,
+        section_title TEXT,
+        scope TEXT NOT NULL CHECK(scope IN ('task', 'checklist')),
+        target_id TEXT NOT NULL,
+        text TEXT,
+        archived_at TEXT NOT NULL,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+        FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
+        FOREIGN KEY (folder_id) REFERENCES folders(id) ON DELETE SET NULL
+      );
+    `);
+
     // Indexes for fast querying & join performance
     db.exec(`
       CREATE INDEX IF NOT EXISTS idx_projects_slug ON projects(slug);
@@ -170,6 +208,10 @@ export function runMigrations(db: Database.Database): void {
       CREATE INDEX IF NOT EXISTS idx_todos_project_id ON todos(project_id);
       CREATE INDEX IF NOT EXISTS idx_todos_folder_id ON todos(folder_id);
       CREATE INDEX IF NOT EXISTS idx_todos_document_id ON todos(document_id);
+      CREATE INDEX IF NOT EXISTS idx_archives_project_id ON archives(project_id);
+      CREATE INDEX IF NOT EXISTS idx_archives_document_id ON archives(document_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_archives_unique_target
+        ON archives(project_id, scope, target_id);
     `);
   })();
 }

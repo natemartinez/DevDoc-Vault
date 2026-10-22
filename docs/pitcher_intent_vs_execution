@@ -1,0 +1,26 @@
+# ============================================================
+# PITCH INTENT / DECISION-MAKING LAYER
+#   pitch_choice          -> which pitch (Pitch instance)
+#   _matchup_target       -> relative label for the matchup
+#   _pick_intended_target -> (zone grid, label) the pitcher WANTS
+#   pitch_location        -> orchestrator: intent + dice -> intent dict
+# These four feed pitch_to_zone (EXECUTION). Nothing here
+# resolves a final coordinate.
+# ============================================================
+then the four methods.
+
+# ============================================================
+# PITCH EXECUTION LAYER
+#   pitch_to_zone       -> orchestrator: receives intent, returns executed result
+#   _resolve_accuracy   -> label -> coord, accuracy tier, drift
+#   _resolve_movement   -> movement/break/velocity check
+#   _resolve_coordinate -> combines accuracy + movement -> final coord
+#   _label_to_coord     -> relative label -> (x,y), handedness-aware
+#   _accuracy_tier      -> roll Perfect..Way Off weighted by control
+#   _apply_drift        -> shift intended coord by tier, clamp to grid
+# ============================================================
+
+CHANGE LOG:
+
+Intent: up_in -> in_zone {'control': True, 'movement': False, 'break': True, 'velocity': True}
+PITCH TO ZONE {'pitch': 'Cutter', 'coordinate': (0, 1), 'zone_label': 'Top-Middle', 'accuracy': 'Inaccurate', 'movement': 'Live', 'effective': True}

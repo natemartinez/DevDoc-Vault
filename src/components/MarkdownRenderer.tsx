@@ -83,7 +83,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
               return (
                 <div className="my-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-900 text-zinc-100 overflow-hidden font-mono text-xs">
                   {lang && (
-                    <div className="px-4 py-1.5 bg-zinc-950/80 border-b border-zinc-800 text-[10px] uppercase font-semibold text-zinc-400">
+                    <div className="px-4 py-1.5 bg-zinc-950/80 border-b border-zinc-800 text-[0.625rem] uppercase font-semibold text-zinc-400">
                       {lang}
                     </div>
                   )}

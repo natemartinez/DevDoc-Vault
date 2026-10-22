@@ -26,7 +26,7 @@ export const MaskedEnvBlockCard: React.FC<MaskedEnvBlockCardProps> = ({
           <button
             type="button"
             onClick={() => setMode('masked')}
-            className={`flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded transition ${
+            className={`flex items-center gap-1 text-[0.625rem] px-1.5 py-0.5 rounded transition ${
               mode === 'masked'
                 ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 font-medium shadow-2xs'
                 : 'text-zinc-500 hover:text-zinc-800'
@@ -38,7 +38,7 @@ export const MaskedEnvBlockCard: React.FC<MaskedEnvBlockCardProps> = ({
           <button
             type="button"
             onClick={() => setMode('edit')}
-            className={`flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded transition ${
+            className={`flex items-center gap-1 text-[0.625rem] px-1.5 py-0.5 rounded transition ${
               mode === 'edit'
                 ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 font-medium shadow-2xs'
                 : 'text-zinc-500 hover:text-zinc-800'

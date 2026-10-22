@@ -7,7 +7,6 @@ import {
   getDocumentById,
   getDocumentsByProject,
 } from '../app/actions/documents';
-import { ALL_TEMPLATES } from '../src/lib/templates';
 import type { DocumentWithParsedFrontmatter } from '../types/vault';
 
 describe('Custom Documentation From Scratch & Template Picker State', () => {
@@ -15,22 +14,14 @@ describe('Custom Documentation From Scratch & Template Picker State', () => {
 
   it('should initialize template picker condition accurately without trapping empty docs', () => {
     // Contract:
-    // When creating a new document with no template preselected:
-    // showTemplatePicker initializes to true (!document && !initialTemplate)
-    const newDocInitialPickerState = (doc: any, tmpl: any) => !doc && !tmpl;
+    // When creating a new document:
+    // showTemplatePicker initializes to true (!document)
+    const newDocInitialPickerState = (doc: any) => !doc;
 
     assert.strictEqual(
-      newDocInitialPickerState(null, null),
+      newDocInitialPickerState(null),
       true,
-      'New doc without template should initially offer template scaffolding'
-    );
-
-    // When an initial template was selected (e.g. from Project Overview):
-    const template = ALL_TEMPLATES[0];
-    assert.strictEqual(
-      newDocInitialPickerState(null, template),
-      false,
-      'Pre-selected template should open directly in editor'
+      'New doc should initially offer template scaffolding'
     );
 
     // When editing an existing document:
@@ -40,7 +31,7 @@ describe('Custom Documentation From Scratch & Template Picker State', () => {
       content_md: '# Content',
     };
     assert.strictEqual(
-      newDocInitialPickerState(mockExistingDoc, null),
+      newDocInitialPickerState(mockExistingDoc),
       false,
       'Existing doc should not show template picker'
     );

@@ -1,5 +1,23 @@
 @import "tailwindcss";
 
+/* Inline descriptions appended to Mermaid flow-point labels. */
+.mermaid-node-desc,
+.nodeLabel i,
+.nodeLabel em,
+.mermaid .nodeLabel i,
+.mermaid .nodeLabel em {
+  font-size: 0.82em;
+  font-weight: 400;
+  opacity: 0.78;
+}
+
+/* Laptops keep the 16px baseline; 1600px+ viewports render 15% larger (18.4px). */
+@media (min-width: 1600px) {
+  html {
+    font-size: 115%;
+  }
+}
+
 /* Custom scrollbars for editor & preview horizontal/vertical navigation */
 .editor-scrollbar {
   scrollbar-width: thin;

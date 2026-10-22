@@ -180,7 +180,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               <h3 className="text-sm font-bold text-zinc-900 dark:text-white">
                 Device Sync & Work Conversion
               </h3>
-              <p className="text-[11px] text-zinc-500">
+              <p className="text-[0.6875rem] text-zinc-500">
                 Seamless transfer between Mobile phone and PC
               </p>
             </div>
@@ -212,7 +212,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
         <div className="space-y-4 mt-4">
           {/* Section 1: Active Storage Mode Switcher */}
           <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700/60">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-2">
+            <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-zinc-400 mb-2">
               Active Storage Mode
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -248,14 +248,14 @@ export const SyncModal: React.FC<SyncModalProps> = ({
           {networkInfo && networkInfo.urls.network && (
             <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/40">
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400 flex items-center gap-1.5">
+                <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400 flex items-center gap-1.5">
                   <Wifi className="w-3.5 h-3.5" />
                   Mobile Access URL (Wi-Fi)
                 </span>
                 <button
                   type="button"
                   onClick={copyLanUrl}
-                  className="flex items-center gap-1 text-[10px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                  className="flex items-center gap-1 text-[0.625rem] font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
                 >
                   {copiedUrl ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                   <span>{copiedUrl ? 'Copied' : 'Copy'}</span>
@@ -263,11 +263,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               </div>
               <div className="flex items-center justify-between bg-white dark:bg-zinc-900 px-2.5 py-1.5 rounded-lg border border-indigo-200/60 dark:border-indigo-800/40 text-xs font-mono text-zinc-800 dark:text-zinc-200">
                 <span className="truncate">{networkInfo.urls.network}</span>
-                <span className="text-[10px] px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300">
+                <span className="text-[0.625rem] px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300">
                   LAN
                 </span>
               </div>
-              <p className="text-[10px] text-zinc-500 mt-1.5">
+              <p className="text-[0.625rem] text-zinc-500 mt-1.5">
                 Open this URL in your phone's browser, or set it as the Server URL in your mobile APK.
               </p>
             </div>
@@ -311,7 +311,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               <div className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
                 Direct Wi-Fi Sync
               </div>
-              <div className="text-[11px] text-zinc-400">
+              <div className="text-[0.6875rem] text-zinc-400">
                 Push mobile edits to PC & pull PC updates
               </div>
             </div>
@@ -332,9 +332,9 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               <span className="text-xs font-bold text-zinc-800 dark:text-zinc-200">
                 File-Based Work Conversion
               </span>
-              <span className="text-[10px] font-mono text-zinc-400">.vault.json</span>
+              <span className="text-[0.625rem] font-mono text-zinc-400">.vault.json</span>
             </div>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[0.6875rem] text-zinc-500">
               Convert work across devices without Wi-Fi. Export a backup package on one device and import on the other.
             </p>
 
@@ -368,7 +368,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               <div className="text-xs font-semibold text-emerald-900 dark:text-emerald-300">
                 Android App (.apk)
               </div>
-              <div className="text-[11px] text-emerald-700 dark:text-emerald-400/80">
+              <div className="text-[0.6875rem] text-emerald-700 dark:text-emerald-400/80">
                 Install DevDoc Vault natively on Android
               </div>
             </div>

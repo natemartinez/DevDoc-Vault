@@ -1,33 +1,31 @@
 import React, { useState, useMemo } from 'react';
 import {
   CheckSquare,
-  Square,
   Plus,
   Trash2,
   Folder as FolderIcon,
   FileText,
   CheckCircle2,
   Circle,
-  Filter,
-  Sparkles,
-  ArrowRight,
-  ChevronDown,
-  ChevronRight,
   TrendingUp,
-  FolderPlus,
+  Archive,
+  RotateCcw,
 } from 'lucide-react';
 import type {
   Folder,
   Project,
   DocumentWithParsedFrontmatter,
   TodoItem,
+  ArchiveRecord,
 } from '@/types/vault';
+import { getChecklistArchiveTarget } from '../../lib/todoSync';
 
 interface ProjectTodoListProps {
   project: Project;
   folders: Folder[];
   documents: DocumentWithParsedFrontmatter[];
   todos: TodoItem[];
+  archives: ArchiveRecord[];
   selectedFolderId: string | 'all' | 'root';
   onSelectFolder: (folderId: string | 'all' | 'root') => void;
   onToggleTodo: (todo: TodoItem) => Promise<void>;
@@ -37,28 +35,52 @@ interface ProjectTodoListProps {
     document_id?: string | null;
   }) => Promise<void>;
   onDeleteTodo: (todo: TodoItem) => Promise<void>;
+  onArchiveTodo: (todo: TodoItem) => Promise<void>;
+  onArchiveCompleted: (todos: TodoItem[]) => Promise<void>;
+  onArchiveChecklist: (todos: TodoItem[]) => Promise<void>;
+  onRestoreArchive: (archive: ArchiveRecord) => Promise<void>;
   onNavigateToDoc: (docId: string) => void;
-  onOpenCreateFolderModal?: () => void;
 }
+
+const getColumnPriority = (title: string) => {
+  const lower = title.toLowerCase();
+  if (lower.includes('in-progress') || lower.includes('in progress')) return 0;
+  if (lower.includes('next steps') || lower.includes('immediate next')) return 1;
+  if (lower.includes('last completed') || lower.includes('completed work')) return 2;
+  if (lower.includes('known quirks') || lower.includes('tech debt')) return 3;
+  if (lower.includes('general tasks')) return 99;
+  return 10;
+};
+
+const getColumnAccent = (title: string) => {
+  const lower = title.toLowerCase();
+  if (lower.includes('in-progress') || lower.includes('in progress')) return 'bg-amber-500';
+  if (lower.includes('next steps') || lower.includes('immediate next')) return 'bg-indigo-500';
+  if (lower.includes('last completed') || lower.includes('completed work')) return 'bg-emerald-500';
+  if (lower.includes('known quirks') || lower.includes('tech debt')) return 'bg-rose-500';
+  return 'bg-zinc-400 dark:bg-zinc-500';
+};
 
 export const ProjectTodoList: React.FC<ProjectTodoListProps> = ({
   project,
   folders,
   documents,
   todos,
+  archives,
   selectedFolderId,
   onSelectFolder,
   onToggleTodo,
   onCreateTodo,
   onDeleteTodo,
+  onArchiveTodo,
+  onArchiveCompleted,
+  onArchiveChecklist,
+  onRestoreArchive,
   onNavigateToDoc,
-  onOpenCreateFolderModal,
 }) => {
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed' | 'archived'>('all');
   const [newQuickTaskText, setNewQuickTaskText] = useState('');
   const [quickTaskFolderId, setQuickTaskFolderId] = useState<string>('');
-  const [folderInputValues, setFolderInputValues] = useState<Record<string, string>>({});
-  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
 
   // Filter tasks based on selected folder/scope
   const scopedTodos = useMemo(() => {
@@ -67,55 +89,76 @@ export const ProjectTodoList: React.FC<ProjectTodoListProps> = ({
     return todos.filter((t) => t.folder_id === selectedFolderId);
   }, [todos, selectedFolderId]);
 
-  // Further filter by status (All, Active, Completed)
+  const { activeTodos, archivedTodos } = useMemo(() => {
+    const archivedTaskTargets = new Set(
+      archives.filter((archive) => archive.scope === 'task').map((archive) => archive.target_id)
+    );
+    const archivedChecklistTargets = new Set(
+      archives
+        .filter((archive) => archive.scope === 'checklist')
+        .map((archive) => archive.target_id)
+    );
+
+    const isArchived = (todo: TodoItem) => {
+      if (archivedTaskTargets.has(todo.id)) return true;
+      if (todo.source === 'doc_checklist' && todo.document_id) {
+        return archivedChecklistTargets.has(
+          getChecklistArchiveTarget(todo.document_id, todo.section_title)
+        );
+      }
+      return false;
+    };
+
+    const active: TodoItem[] = [];
+    const archived: TodoItem[] = [];
+    for (const todo of scopedTodos) {
+      (isArchived(todo) ? archived : active).push(todo);
+    }
+    return { activeTodos: active, archivedTodos: archived };
+  }, [scopedTodos, archives]);
+
+  // Further filter by status (All, Active, Completed, Archived)
   const filteredTodos = useMemo(() => {
-    if (statusFilter === 'active') return scopedTodos.filter((t) => !t.completed);
-    if (statusFilter === 'completed') return scopedTodos.filter((t) => t.completed);
-    return scopedTodos;
-  }, [scopedTodos, statusFilter]);
+    if (statusFilter === 'active') return activeTodos.filter((t) => !t.completed);
+    if (statusFilter === 'completed') return activeTodos.filter((t) => t.completed);
+    if (statusFilter === 'archived') return archivedTodos;
+    return activeTodos;
+  }, [activeTodos, archivedTodos, statusFilter]);
 
   // Overall metrics
-  const totalCount = todos.length;
-  const completedCount = todos.filter((t) => t.completed).length;
+  const totalCount = activeTodos.length;
+  const completedCount = activeTodos.filter((t) => t.completed).length;
   const activeCount = totalCount - completedCount;
   const completionPercentage = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
-  // Group filtered todos by Folder / Component
-  const groupedByFolder = useMemo(() => {
-    const groups: {
-      folderId: string | null;
-      folderName: string;
-      todos: TodoItem[];
-    }[] = [];
+  // Group filtered todos into Kanban columns by their source section heading
+  const kanbanColumns = useMemo(() => {
+    const columns = new Map<string, { key: string; title: string; todos: TodoItem[] }>();
 
-    // Folder groups
-    folders.forEach((folder) => {
-      const folderTodos = filteredTodos.filter((t) => t.folder_id === folder.id);
-      if (folderTodos.length > 0 || selectedFolderId === folder.id || selectedFolderId === 'all') {
-        groups.push({
-          folderId: folder.id,
-          folderName: folder.name,
-          todos: folderTodos,
-        });
+    filteredTodos.forEach((todo) => {
+      const title = todo.section_title?.trim() || 'General Tasks';
+      const key = title.toLowerCase().replace(/\s+/g, ' ');
+      const existing = columns.get(key);
+      if (existing) {
+        existing.todos.push(todo);
+      } else {
+        columns.set(key, { key, title, todos: [todo] });
       }
     });
 
-    // Unfiled / Root group
-    const rootTodos = filteredTodos.filter((t) => !t.folder_id);
-    if (rootTodos.length > 0 || selectedFolderId === 'root' || (selectedFolderId === 'all' && folders.length === 0)) {
-      groups.push({
-        folderId: null,
-        folderName: 'Unfiled & Project Tasks',
-        todos: rootTodos,
-      });
-    }
-
-    return groups;
-  }, [folders, filteredTodos, selectedFolderId]);
-
-  const handleToggleSection = (id: string) => {
-    setCollapsedSections((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
+    return Array.from(columns.values())
+      .map((column) => ({
+        ...column,
+        todos: [...column.todos].sort(
+          (a, b) => Number(a.completed) - Number(b.completed)
+        ),
+      }))
+      .sort(
+        (a, b) =>
+          getColumnPriority(a.title) - getColumnPriority(b.title) ||
+          a.title.localeCompare(b.title)
+      );
+  }, [filteredTodos]);
 
   const handleQuickAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,13 +172,19 @@ export const ProjectTodoList: React.FC<ProjectTodoListProps> = ({
     setNewQuickTaskText('');
   };
 
-  const handleFolderInlineAdd = async (folderId: string | null, text: string) => {
-    if (!text.trim()) return;
-    await onCreateTodo({
-      text: text.trim(),
-      folder_id: folderId,
-    });
-    setFolderInputValues((prev) => ({ ...prev, [folderId || 'root']: '' }));
+  const findRestoreTarget = (todo: TodoItem): ArchiveRecord | undefined => {
+    if (todo.source === 'doc_checklist' && todo.document_id) {
+      const checklistArchive = archives.find(
+        (archive) =>
+          archive.scope === 'checklist' &&
+          archive.target_id ===
+            getChecklistArchiveTarget(todo.document_id!, todo.section_title)
+      );
+      if (checklistArchive) return checklistArchive;
+    }
+    return archives.find(
+      (archive) => archive.scope === 'task' && archive.target_id === todo.id
+    );
   };
 
   return (
@@ -144,9 +193,9 @@ export const ProjectTodoList: React.FC<ProjectTodoListProps> = ({
         
         {/* Top Controls & Metrics Card */}
         <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
             {/* Filter Pills */}
-            <div className="flex items-center gap-1.5 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl text-xs font-semibold self-start sm:self-auto">
+            <div className="flex flex-wrap items-center gap-1.5 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl text-xs font-semibold self-start">
               <button
                 type="button"
                 onClick={() => setStatusFilter('all')}
@@ -156,7 +205,7 @@ export const ProjectTodoList: React.FC<ProjectTodoListProps> = ({
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
-                All ({scopedTodos.length})
+                All ({activeTodos.length})
               </button>
               <button
                 type="button"
@@ -167,7 +216,7 @@ export const ProjectTodoList: React.FC<ProjectTodoListProps> = ({
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
-                Active ({scopedTodos.filter((t) => !t.completed).length})
+                Active ({activeCount})
               </button>
               <button
                 type="button"
@@ -178,31 +227,65 @@ export const ProjectTodoList: React.FC<ProjectTodoListProps> = ({
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
-                Done ({scopedTodos.filter((t) => t.completed).length})
+                Done ({completedCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter('archived')}
+                className={`px-3 py-1 rounded-lg transition ${
+                  statusFilter === 'archived'
+                    ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                }`}
+              >
+                Archived ({archivedTodos.length})
               </button>
             </div>
 
-            {/* Quick Completion Stats */}
-            <div className="flex items-center gap-2 text-xs">
-              <TrendingUp className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <span className="font-bold text-zinc-800 dark:text-zinc-200">
-                {completedCount} of {totalCount} tasks completed
-              </span>
-              <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
-                ({completionPercentage}%)
-              </span>
-            </div>
+            {/* Quick Completion Stats & Bulk Archive */}
+            {statusFilter === 'archived' ? (
+              <div className="flex items-center gap-2 text-xs">
+                <Archive className="w-4 h-4 text-amber-500" />
+                <span className="font-bold text-zinc-800 dark:text-zinc-200">
+                  {archivedTodos.length} archived item{archivedTodos.length === 1 ? '' : 's'}
+                </span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <TrendingUp className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <span className="font-bold text-zinc-800 dark:text-zinc-200">
+                  {completedCount} of {totalCount} tasks completed
+                </span>
+                <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                  ({completionPercentage}%)
+                </span>
+                {completedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onArchiveCompleted(activeTodos.filter((t) => t.completed))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-[0.6875rem] font-semibold transition"
+                    title="Archive all completed tasks in this view"
+                  >
+                    <Archive className="w-3 h-3" />
+                    <span>Archive done ({completedCount})</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Progress Bar */}
-          <div className="w-full h-2 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-indigo-500 to-emerald-500 rounded-full transition-all duration-300"
-              style={{ width: `${completionPercentage}%` }}
-            />
-          </div>
+          {statusFilter !== 'archived' && (
+            <div className="w-full h-2 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-indigo-500 to-emerald-500 rounded-full transition-all duration-300"
+                style={{ width: `${completionPercentage}%` }}
+              />
+            </div>
+          )}
 
           {/* Top Quick Add Bar */}
+          {statusFilter !== 'archived' && (
           <form onSubmit={handleQuickAdd} className="flex items-center gap-2 flex-wrap">
             <input
               type="text"
@@ -234,159 +317,130 @@ export const ProjectTodoList: React.FC<ProjectTodoListProps> = ({
               <span>Add Task</span>
             </button>
           </form>
+          )}
         </div>
 
-        {/* Grouped Task List by Folders / Components */}
-        {groupedByFolder.length === 0 || scopedTodos.length === 0 ? (
+        {/* Kanban board grouped by document section headings */}
+        {filteredTodos.length === 0 ? (
           <div className="p-10 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-center space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/60 flex items-center justify-center mx-auto text-indigo-600 dark:text-indigo-400">
-              <CheckSquare className="w-6 h-6" />
+              {statusFilter === 'archived' ? (
+                <Archive className="w-6 h-6" />
+              ) : (
+                <CheckSquare className="w-6 h-6" />
+              )}
             </div>
             <h3 className="text-base font-bold text-zinc-900 dark:text-white">
-              No tasks found in this view
+              {statusFilter === 'archived' ? 'Nothing archived yet' : 'No tasks found in this view'}
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
-              Add tasks using the input above, or write checklists (<code className="font-mono text-[11px]">- [ ] task</code>) inside any document. The To-Do page automatically listens to document checklists!
+              {statusFilter === 'archived'
+                ? 'Archived tasks and checklists will appear here. Use the archive buttons on the board to move work out of the active view.'
+                : 'Add tasks using the input above, or write checklists (- [ ] task) inside any document. The To-Do page automatically listens to document checklists!'}
             </p>
           </div>
         ) : (
-          <div className="space-y-4">
-            {groupedByFolder.map((group) => {
-              const groupKey = group.folderId || 'root';
-              const isCollapsed = collapsedSections[groupKey];
-              const folderTotal = group.todos.length;
-              const folderDone = group.todos.filter((t) => t.completed).length;
-
-              // Group this folder's todos into:
-              // 1. Doc-linked tasks (grouped by doc title)
-              // 2. Standalone folder tasks
-              const docGroups = new Map<string, TodoItem[]>();
-              const standaloneTasks: TodoItem[] = [];
-
-              group.todos.forEach((t) => {
-                if (t.source === 'doc_checklist' && t.document_title) {
-                  const existing = docGroups.get(t.document_title) || [];
-                  existing.push(t);
-                  docGroups.set(t.document_title, existing);
-                } else {
-                  standaloneTasks.push(t);
-                }
-              });
+          <div className="flex items-start gap-3 overflow-x-auto pb-3 -mx-1 px-1 snap-x">
+            {kanbanColumns.map((column) => {
+              const columnDone = column.todos.filter((t) => t.completed).length;
+              const columnTotal = column.todos.length;
+              const columnPercentage =
+                columnTotal > 0 ? Math.round((columnDone / columnTotal) * 100) : 0;
+              const columnDocTodos = column.todos.filter(
+                (todo) => todo.source === 'doc_checklist' && todo.document_id
+              );
+              const checklistArchive =
+                statusFilter === 'archived'
+                  ? archives.find(
+                      (archive) =>
+                        archive.scope === 'checklist' &&
+                        columnDocTodos.some(
+                          (todo) =>
+                            archive.target_id ===
+                            getChecklistArchiveTarget(todo.document_id!, todo.section_title)
+                        )
+                    )
+                  : undefined;
 
               return (
-                <div
-                  key={groupKey}
-                  className="rounded-2xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-2xs"
+                <section
+                  key={column.key}
+                  className="w-[290px] sm:w-[320px] flex-shrink-0 snap-start rounded-2xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 shadow-2xs overflow-hidden"
                 >
-                  {/* Folder Group Header */}
-                  <div className="p-3 sm:p-4 bg-zinc-50/70 dark:bg-zinc-900/60 border-b border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleSection(groupKey)}
-                      className="flex items-center gap-2 text-left group min-w-0 flex-1"
-                    >
-                      {isCollapsed ? (
-                        <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-zinc-600 transition flex-shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-zinc-400 group-hover:text-zinc-600 transition flex-shrink-0" />
-                      )}
-                      <FolderIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 flex-shrink-0" />
-                      <h2 className="text-sm font-bold text-zinc-900 dark:text-white truncate">
-                        {group.folderName}
-                      </h2>
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 font-semibold flex-shrink-0">
-                        {folderDone}/{folderTotal}
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* Folder Group Body */}
-                  {!isCollapsed && (
-                    <div className="p-3 sm:p-4 space-y-4">
-                      {/* Document Subgroups */}
-                      {Array.from(docGroups.entries()).map(([docTitle, docTodos]) => (
-                        <div
-                          key={docTitle}
-                          className="rounded-xl border border-zinc-200/60 dark:border-zinc-800/80 bg-zinc-50/30 dark:bg-zinc-900/30 p-3 space-y-2.5"
+                  <div className="p-3 border-b border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <span
+                          className={`mt-1 w-2 h-2 rounded-full flex-shrink-0 ${getColumnAccent(column.title)}`}
+                        />
+                        <h3
+                          className="text-xs font-bold leading-snug text-zinc-900 dark:text-white line-clamp-2"
+                          title={column.title}
                         >
-                          <div className="flex items-center justify-between gap-2">
+                          {column.title}
+                        </h3>
+                      </div>
+                      <div className="flex items-center gap-1 flex-shrink-0">
+                        <span className="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 font-semibold">
+                          {columnDone}/{columnTotal}
+                        </span>
+                        {statusFilter === 'archived' ? (
+                          checklistArchive && (
                             <button
                               type="button"
-                              onClick={() => {
-                                const targetDocId = docTodos[0]?.document_id;
-                                if (targetDocId) onNavigateToDoc(targetDocId);
-                              }}
-                              className="flex items-center gap-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline min-w-0"
-                              title={`Jump to document "${docTitle}" in editor`}
+                              onClick={() => onRestoreArchive(checklistArchive)}
+                              className="p-1 rounded-md text-zinc-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition"
+                              title="Restore this checklist"
                             >
-                              <FileText className="w-3.5 h-3.5 flex-shrink-0" />
-                              <span className="truncate">{docTitle}</span>
-                              <span className="text-[10px] font-mono font-normal opacity-70">
-                                ({docTodos.filter((t) => t.completed).length}/{docTodos.length})
-                              </span>
+                              <RotateCcw className="w-3.5 h-3.5" />
                             </button>
-                            <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">
-                              Doc Checklist
-                            </span>
-                          </div>
-
-                          <div className="space-y-1.5">
-                            {docTodos.map((todo) => (
-                              <TodoRow
-                                key={todo.id}
-                                todo={todo}
-                                onToggle={() => onToggleTodo(todo)}
-                                onDelete={() => onDeleteTodo(todo)}
-                                onNavigateDoc={() => todo.document_id && onNavigateToDoc(todo.document_id)}
-                              />
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-
-                      {/* Standalone Tasks in this Folder */}
-                      {standaloneTasks.length > 0 && (
-                        <div className="space-y-1.5 pt-1">
-                          {docGroups.size > 0 && (
-                            <h4 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 px-1">
-                              Component Action Items
-                            </h4>
-                          )}
-                          {standaloneTasks.map((todo) => (
-                            <TodoRow
-                              key={todo.id}
-                              todo={todo}
-                              onToggle={() => onToggleTodo(todo)}
-                              onDelete={() => onDeleteTodo(todo)}
-                            />
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Inline quick-add for this folder */}
-                      <div className="pt-2">
-                        <input
-                          type="text"
-                          value={folderInputValues[groupKey] || ''}
-                          onChange={(e) =>
-                            setFolderInputValues((prev) => ({
-                              ...prev,
-                              [groupKey]: e.target.value,
-                            }))
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleFolderInlineAdd(group.folderId, folderInputValues[groupKey] || '');
-                            }
-                          }}
-                          placeholder={`+ Add task to ${group.folderName}... (press Enter)`}
-                          className="w-full text-xs px-3 py-1.5 rounded-lg border border-zinc-200/70 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/40 text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                        />
+                          )
+                        ) : (
+                          columnDocTodos.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => onArchiveChecklist(column.todos)}
+                              className="p-1 rounded-md text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition"
+                              title="Archive this checklist"
+                            >
+                              <Archive className="w-3.5 h-3.5" />
+                            </button>
+                          )
+                        )}
                       </div>
                     </div>
-                  )}
-                </div>
+                    <div className="mt-2 h-1 rounded-full bg-zinc-200/70 dark:bg-zinc-800 overflow-hidden">
+                      <div
+                        className="h-full bg-indigo-500 rounded-full transition-all duration-300"
+                        style={{ width: `${columnPercentage}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-2 space-y-2">
+                    {column.todos.map((todo) => {
+                      const restoreTarget = findRestoreTarget(todo);
+                      return (
+                        <KanbanTaskCard
+                          key={todo.id}
+                          todo={todo}
+                          isArchivedView={statusFilter === 'archived'}
+                          onToggle={() => onToggleTodo(todo)}
+                          onDelete={() => onDeleteTodo(todo)}
+                          onArchive={() => onArchiveTodo(todo)}
+                          onRestore={
+                            restoreTarget?.scope === 'task'
+                              ? () => onRestoreArchive(restoreTarget)
+                              : undefined
+                          }
+                          onNavigateDoc={() =>
+                            todo.document_id ? () => onNavigateToDoc(todo.document_id!) : undefined
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                </section>
               );
             })}
           </div>
@@ -396,74 +450,132 @@ export const ProjectTodoList: React.FC<ProjectTodoListProps> = ({
   );
 };
 
-// Sub-component for an individual task row
-interface TodoRowProps {
+// Sub-component for an individual Kanban task card
+interface KanbanTaskCardProps {
   todo: TodoItem;
+  isArchivedView?: boolean;
   onToggle: () => void;
   onDelete: () => void;
+  onArchive?: () => void;
+  onRestore?: () => void;
   onNavigateDoc?: () => void;
 }
 
-const TodoRow: React.FC<TodoRowProps> = ({
+const KanbanTaskCard: React.FC<KanbanTaskCardProps> = ({
   todo,
+  isArchivedView = false,
   onToggle,
   onDelete,
+  onArchive,
+  onRestore,
   onNavigateDoc,
 }) => {
-  return (
-    <div className="group flex items-center justify-between gap-3 p-2 rounded-xl hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50 transition">
-      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-        <button
-          type="button"
-          onClick={onToggle}
-          className="flex-shrink-0 text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
-          title={todo.completed ? 'Mark incomplete' : 'Mark complete'}
-        >
-          {todo.completed ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-500 fill-emerald-50 dark:fill-emerald-950/50" />
-          ) : (
-            <Circle className="w-4 h-4 text-zinc-400" />
-          )}
-        </button>
+  const statusIcon = todo.completed ? (
+    <CheckCircle2 className="w-4 h-4 text-emerald-500 fill-emerald-50 dark:fill-emerald-950/50" />
+  ) : (
+    <Circle className="w-4 h-4 text-zinc-400" />
+  );
 
-        <span
-          className={`text-xs leading-relaxed transition min-w-0 break-words ${
+  return (
+    <div
+      className={`group rounded-xl border p-2.5 transition ${
+        isArchivedView
+          ? 'bg-zinc-50/40 dark:bg-zinc-900/30 border-dashed border-zinc-200 dark:border-zinc-800'
+          : todo.completed
+            ? 'bg-zinc-50/70 dark:bg-zinc-900/40 border-zinc-200/60 dark:border-zinc-800/60'
+            : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 shadow-2xs hover:border-indigo-200 dark:hover:border-indigo-800'
+      }`}
+    >
+      <div className="flex items-start gap-2">
+        {isArchivedView ? (
+          <span className="mt-0.5 flex-shrink-0 text-zinc-400">{statusIcon}</span>
+        ) : (
+          <button
+            type="button"
+            onClick={onToggle}
+            className="mt-0.5 flex-shrink-0 text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+            title={todo.completed ? 'Mark incomplete' : 'Mark complete'}
+          >
+            {statusIcon}
+          </button>
+        )}
+
+        <p
+          className={`flex-1 min-w-0 text-xs leading-relaxed break-words ${
             todo.completed
               ? 'line-through text-zinc-400 dark:text-zinc-500'
               : 'text-zinc-800 dark:text-zinc-200'
           }`}
         >
           {todo.text}
-        </span>
+        </p>
+
+        {isArchivedView ? (
+          onRestore && (
+            <button
+              type="button"
+              onClick={onRestore}
+              className="p-0.5 rounded-md text-zinc-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition flex-shrink-0"
+              title="Restore task"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )
+        ) : (
+          <div className="flex items-center gap-0.5 flex-shrink-0">
+            {onArchive && (
+              <button
+                type="button"
+                onClick={onArchive}
+                className="p-0.5 rounded-md text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition sm:opacity-0 sm:group-hover:opacity-100"
+                title="Archive task"
+              >
+                <Archive className="w-3 h-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onDelete}
+              className="opacity-0 group-hover:opacity-100 p-0.5 rounded-md text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition"
+              title="Delete task"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="flex items-center gap-2 flex-shrink-0">
-        {todo.source === 'doc_checklist' && onNavigateDoc && (
+      <div className="mt-2 pl-6 flex items-center gap-1.5 flex-wrap">
+        {isArchivedView && (
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.625rem] font-mono text-amber-600 bg-amber-50 dark:text-amber-400 dark:bg-amber-950/40">
+            <Archive className="w-2.5 h-2.5" />
+            Archived
+          </span>
+        )}
+        {todo.folder_name && (
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[0.625rem] font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 max-w-[150px]">
+            <FolderIcon className="w-2.5 h-2.5 flex-shrink-0" />
+            <span className="truncate">{todo.folder_name}</span>
+          </span>
+        )}
+
+        {todo.source === 'doc_checklist' && todo.document_title && onNavigateDoc && (
           <button
             type="button"
             onClick={onNavigateDoc}
-            className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 hover:bg-indigo-100 transition"
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[0.625rem] font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 hover:bg-indigo-100 transition max-w-[170px]"
             title="Open originating document in Docs editor"
           >
-            <FileText className="w-3 h-3" />
-            <span className="truncate max-w-[120px]">{todo.document_title}</span>
+            <FileText className="w-2.5 h-2.5 flex-shrink-0" />
+            <span className="truncate">{todo.document_title}</span>
           </button>
         )}
 
         {todo.source === 'standalone' && (
-          <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono text-zinc-400 bg-zinc-100 dark:bg-zinc-800">
+          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[0.625rem] font-mono text-zinc-400 bg-zinc-100 dark:bg-zinc-800">
             Standalone
           </span>
         )}
-
-        <button
-          type="button"
-          onClick={onDelete}
-          className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition"
-          title="Delete task"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
       </div>
     </div>
   );

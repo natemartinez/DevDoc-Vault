@@ -16,6 +16,8 @@ import {
   Heading as HeadingIcon,
   FileText,
   FileCode,
+  Code2,
+  Image as ImageIcon,
   Edit3,
   Eye,
   ChevronDown,
@@ -49,13 +51,14 @@ import { CalloutBlock } from './blocks/CalloutBlock';
 import { HeadingBlock } from './blocks/HeadingBlock';
 import { TextBlock } from './blocks/TextBlock';
 import { MaskedEnvBlockCard } from './blocks/MaskedEnvBlockCard';
+import { CodeSnippetBlock } from './blocks/CodeSnippetBlock';
+import { ImageBlock } from './blocks/ImageBlock';
 
 interface DocumentEditorProps {
   document: DocumentWithParsedFrontmatter | null;
   projectId: string;
   folders?: Folder[];
   initialFolderId?: string | null;
-  initialTemplate?: StandingOutTemplate | null;
   initialStage?: LifecycleStage;
   onSave: (doc: UpsertDocumentInput) => Promise<void>;
   onCancel?: () => void;
@@ -78,28 +81,27 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
   projectId,
   folders = [],
   initialFolderId,
-  initialTemplate,
   initialStage,
   onSave,
 }) => {
   const resolvedInitialStage: LifecycleStage =
-    document?.stage || initialTemplate?.stage || initialStage || 'architecture';
+    document?.stage || initialStage || 'architecture';
   const defaultArchetype =
     LIFECYCLE_STAGE_CONFIG[resolvedInitialStage]?.defaultArchetypes[0] || 'adr';
 
   const [title, setTitle] = useState(
-    document?.title || initialTemplate?.defaultDocTitle || ''
+    document?.title || ''
   );
   const [stage, setStage] = useState<LifecycleStage>(resolvedInitialStage);
   const [archetype, setArchetype] = useState<string>(
-    document?.archetype || initialTemplate?.archetype || defaultArchetype
+    document?.archetype || defaultArchetype
   );
   const [folderId, setFolderId] = useState<string | null>(
     document?.folder_id !== undefined ? document.folder_id : (initialFolderId ?? null)
   );
 
   // Extract frontmatter string to preserve metadata on save
-  const rawInitialContent = document?.content_md || initialTemplate?.scaffoldMd || '';
+  const rawInitialContent = document?.content_md || '';
   const initialFmMatch = rawInitialContent.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
   const [frontmatter, setFrontmatter] = useState<string>(
     initialFmMatch ? initialFmMatch[0] : ''
@@ -110,18 +112,16 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
     return markdownToBlocks(rawInitialContent);
   });
 
-  const [viewMode, setViewMode] = useState<'edit' | 'render'>('edit');
+  const [viewMode, setViewMode] = useState<'edit' | 'render'>('render');
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [sidebarMode, setSidebarMode] = useState<'assets' | null>(null);
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>(
-    initialTemplate ? 'unsaved' : 'saved'
-  );
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
   const [lastSavedTime, setLastSavedTime] = useState<Date | null>(
     document?.updated_at ? new Date(document.updated_at) : null
   );
   const [showTemplatePicker, setShowTemplatePicker] = useState<boolean>(
-    !document && !initialTemplate
+    !document
   );
 
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -485,6 +485,41 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
             onChange={(val) => handleUpdateBlockContent(block.id, val)}
           />
         );
+      case 'code_snippet':
+        return (
+          <CodeSnippetBlock
+            content={block.content}
+            title={block.title}
+            language={block.meta?.language}
+            filePath={block.meta?.filePath}
+            lineNumber={block.meta?.lineNumber}
+            description={block.meta?.description}
+            theme={block.meta?.codeTheme}
+            isRenderMode={isRenderMode}
+            onChange={(val, meta, newTitle) => {
+              handleUpdateBlockContent(block.id, val, meta);
+              if (newTitle !== undefined) {
+                handleUpdateBlockTitle(block.id, newTitle);
+              }
+            }}
+          />
+        );
+      case 'image':
+        return (
+          <ImageBlock
+            src={block.content}
+            alt={block.meta?.alt}
+            documentId={document?.id}
+            isRenderMode={isRenderMode}
+            onChange={(src, meta) => handleUpdateBlockContent(block.id, src, meta)}
+          />
+        );
+      case 'divider':
+        return (
+          <div className="py-2">
+            <hr className="border-0 border-t border-zinc-300 dark:border-zinc-700" />
+          </div>
+        );
       case 'text':
       default:
         return (
@@ -586,7 +621,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
             >
               <Paperclip className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Assets</span>
-              <span className="font-mono text-[10px]">({document?.attachments?.length || 0})</span>
+              <span className="font-mono text-[0.625rem]">({document?.attachments?.length || 0})</span>
             </button>
           )}
 
@@ -617,7 +652,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                   <FileCode className="w-4 h-4 text-indigo-500" />
                   <div>
                     <div className="font-semibold text-zinc-900 dark:text-zinc-100">Markdown (.md)</div>
-                    <div className="text-[10px] text-zinc-500">GitHub-compatible file</div>
+                    <div className="text-[0.625rem] text-zinc-500">GitHub-compatible file</div>
                   </div>
                 </button>
                 <button
@@ -631,7 +666,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                   <FileText className="w-4 h-4 text-sky-500" />
                   <div>
                     <div className="font-semibold text-zinc-900 dark:text-zinc-100">Word Document (.docx)</div>
-                    <div className="text-[10px] text-zinc-500">Word & Google Docs format</div>
+                    <div className="text-[0.625rem] text-zinc-500">Word & Google Docs format</div>
                   </div>
                 </button>
               </div>
@@ -667,7 +702,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
             {isRenderMode && (
               <div className="pb-4 mb-4 border-b border-zinc-200/80 dark:border-zinc-800/80">
                 <div className="flex items-center gap-2 flex-wrap mb-2">
-                  <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60">
+                  <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[0.625rem] font-bold uppercase tracking-wider bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60">
                     {currentCategoryLabel}
                   </div>
                 </div>
@@ -675,7 +710,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                   {title || 'Untitled Document'}
                 </h1>
                 {lastSavedTime && (
-                  <p className="text-[11px] text-zinc-400 mt-1">
+                  <p className="text-[0.6875rem] text-zinc-400 mt-1">
                     Last updated {lastSavedTime.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })} at {lastSavedTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </p>
                 )}
@@ -736,7 +771,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => handleAddBlock('flowchart')}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border border-purple-200 dark:border-purple-800/80 bg-purple-50/70 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 transition"
+                    className="flex items-center gap-1 text-[0.6875rem] font-medium px-2 py-0.5 rounded-md border border-purple-200 dark:border-purple-800/80 bg-purple-50/70 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 transition"
                   >
                     <GitBranch className="w-3 h-3 text-purple-600" />
                     <span>Flowchart</span>
@@ -745,7 +780,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => handleAddBlock('sequence')}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border border-sky-200 dark:border-sky-800/80 bg-sky-50/70 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 transition"
+                    className="flex items-center gap-1 text-[0.6875rem] font-medium px-2 py-0.5 rounded-md border border-sky-200 dark:border-sky-800/80 bg-sky-50/70 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 transition"
                   >
                     <Activity className="w-3 h-3 text-sky-600" />
                     <span>Sequence</span>
@@ -754,7 +789,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => handleAddBlock('directory_tree')}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition"
+                    className="flex items-center gap-1 text-[0.6875rem] font-medium px-2 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition"
                   >
                     <FolderTree className="w-3 h-3 text-emerald-600" />
                     <span>Tree</span>
@@ -763,7 +798,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => handleAddBlock('checklist')}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition"
+                    className="flex items-center gap-1 text-[0.6875rem] font-medium px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition"
                   >
                     <CheckSquare className="w-3 h-3 text-amber-600" />
                     <span>Checklist</span>
@@ -772,7 +807,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => handleAddBlock('table')}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border border-cyan-200 dark:border-cyan-800/80 bg-cyan-50/70 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-100 transition"
+                    className="flex items-center gap-1 text-[0.6875rem] font-medium px-2 py-0.5 rounded-md border border-cyan-200 dark:border-cyan-800/80 bg-cyan-50/70 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-100 transition"
                   >
                     <TableIcon className="w-3 h-3 text-cyan-600" />
                     <span>Table</span>
@@ -781,7 +816,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => handleAddBlock('callout')}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border border-rose-200 dark:border-rose-800/80 bg-rose-50/70 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 transition"
+                    className="flex items-center gap-1 text-[0.6875rem] font-medium px-2 py-0.5 rounded-md border border-rose-200 dark:border-rose-800/80 bg-rose-50/70 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 transition"
                   >
                     <AlertTriangle className="w-3 h-3 text-rose-600" />
                     <span>Callout</span>
@@ -790,7 +825,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => handleAddBlock('heading')}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition"
+                    className="flex items-center gap-1 text-[0.6875rem] font-medium px-2 py-0.5 rounded-md border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition"
                   >
                     <HeadingIcon className="w-3 h-3 text-indigo-600" />
                     <span>Heading</span>
@@ -799,7 +834,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => handleAddBlock('text')}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition"
+                    className="flex items-center gap-1 text-[0.6875rem] font-medium px-2 py-0.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition"
                   >
                     <FileText className="w-3 h-3 text-zinc-500" />
                     <span>Notes</span>
@@ -807,11 +842,31 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => handleAddBlock('code_snippet')}
+                    className="flex items-center gap-1 text-[0.6875rem] font-medium px-2 py-0.5 rounded-md border border-violet-200 dark:border-violet-800/80 bg-violet-50/70 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 hover:bg-violet-100 transition"
+                    title="Insert Code Snippet / Function Card"
+                  >
+                    <Code2 className="w-3 h-3 text-violet-600" />
+                    <span>Snippet</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => handleAddBlock('masked_env')}
-                    className="flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition"
+                    className="flex items-center gap-1 text-[0.6875rem] font-medium px-2 py-0.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition"
                   >
                     <Lock className="w-3 h-3 text-zinc-500" />
                     <span>.env</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleAddBlock('image')}
+                    className="flex items-center gap-1 text-[0.6875rem] font-medium px-2 py-0.5 rounded-md border border-fuchsia-200 dark:border-fuchsia-800/80 bg-fuchsia-50/70 dark:bg-fuchsia-950/40 text-fuchsia-700 dark:text-fuchsia-300 hover:bg-fuchsia-100 transition"
+                    title="Insert Image / PNG"
+                  >
+                    <ImageIcon className="w-3 h-3 text-fuchsia-600" />
+                    <span>Image</span>
                   </button>
                 </div>
               </div>
@@ -847,7 +902,7 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
             {!isRenderMode && (
               <div className="pt-6 pb-12 flex justify-center">
                 <div className="flex items-center gap-1.5 p-1 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-zinc-50/60 dark:bg-zinc-900/40 shadow-xs flex-wrap justify-center">
-                  <span className="text-[11px] text-zinc-400 font-medium px-2">
+                  <span className="text-[0.6875rem] text-zinc-400 font-medium px-2">
                     + Add section:
                   </span>
                   <button
@@ -887,10 +942,31 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => handleAddBlock('code_snippet')}
+                    className="text-xs font-medium px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-800 border border-violet-200 dark:border-violet-800 text-violet-700 dark:text-violet-300 hover:bg-violet-50 transition"
+                  >
+                    Code Snippet
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleAddBlock('text')}
                     className="text-xs font-medium px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 transition"
                   >
                     Notes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddBlock('image')}
+                    className="text-xs font-medium px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-800 border border-fuchsia-200 dark:border-fuchsia-800 text-fuchsia-700 dark:text-fuchsia-300 hover:bg-fuchsia-50 transition"
+                  >
+                    Image
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddBlock('divider')}
+                    className="text-xs font-medium px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-600 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 transition"
+                  >
+                    Divider
                   </button>
                 </div>
               </div>
@@ -935,14 +1011,14 @@ export const DocumentEditor: React.FC<DocumentEditorProps> = ({
                         <h4 className="text-xs font-bold text-zinc-900 dark:text-white">
                           {tmpl.title}
                         </h4>
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200/50 dark:border-indigo-800/50 uppercase">
+                        <span className="text-[0.625rem] font-mono px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200/50 dark:border-indigo-800/50 uppercase">
                           {tmpl.stage}
                         </span>
                       </div>
                       <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">
                         {tmpl.shortDesc}
                       </p>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 italic mt-1">
+                      <p className="text-[0.6875rem] text-zinc-500 dark:text-zinc-400 italic mt-1">
                         💡 <strong>Interviewer insight:</strong> {tmpl.interviewerInsight}
                       </p>
                     </div>

@@ -1,0 +1,15 @@
+backend/
+├── api/                  # (or server/) HTTP routes, request parsing, JSON responses
+│   ├── routes.py         # Endpoints (e.g., /api/sim/matchup, /api/teams)
+│   └── app.py            # Web app setup (Flask/FastAPI instance, CORS)
+├── database/             # Data persistence only
+│   ├── db.py             # Connection helpers and CRUD queries
+│   ├── schema.sql        # Table definitions and migrations
+│   └── players.db        # SQLite binary (gitignored)
+├── engine/               # Pure simulation logic (zero web or SQL code)
+│   ├── game_engine.py    # Core at-bat state machine
+│   ├── pitch_strategy.py # AI pitch selection
+│   ├── batter_strategy.py# Swing decisions
+│   └── strike_zone.py    # Pitch tracking and coordinate math
+└── models/               # Shared domain entities
+    └── player.py         # Typed Player class and helper methods

@@ -1,26 +1,14 @@
 import React, { useState } from 'react';
 import {
-  Shield,
   Layers,
-  CheckCircle2,
-  AlertTriangle,
   FileText,
   Plus,
   Download,
   Copy,
   Check,
-  ExternalLink,
-  Sparkles,
   ArrowRight,
-  TrendingUp,
-  GitBranch,
-  Terminal,
-  Activity,
-  Award,
   Edit2,
   Trash2,
-  Folder as FolderIcon,
-  FolderPlus,
   CheckSquare,
 } from 'lucide-react';
 import {
@@ -30,7 +18,6 @@ import {
   type Folder,
   LIFECYCLE_STAGE_CONFIG,
 } from '@/types/vault';
-import { STANDING_OUT_TEMPLATES, type StandingOutTemplate } from '../lib/templates';
 import { compileProjectCaseStudy, downloadMarkdownFile } from '../lib/projectCompiler';
 import { StageBadge } from './StageBadge';
 
@@ -39,21 +26,11 @@ interface ProjectOverviewProps {
   documents: DocumentWithParsedFrontmatter[];
   folders?: Folder[];
   onSelectDoc: (id: string) => void;
-  onCreateDocWithTemplate: (template: StandingOutTemplate) => void;
   onCreateDocWithStage: (stage: LifecycleStage) => void;
-  onCreateFolder?: () => void;
   onRenameProject?: () => void;
   onDeleteProject?: () => void;
-  onOpenDocuments?: () => void;
   onOpenTodos?: () => void;
   todoCount?: number;
-  storageMode: 'server' | 'local';
-}
-
-interface ScorecardPillarStatus {
-  template: StandingOutTemplate;
-  isDocumented: boolean;
-  matchingDoc?: DocumentWithParsedFrontmatter;
 }
 
 export const ProjectOverview: React.FC<ProjectOverviewProps> = ({
@@ -61,93 +38,14 @@ export const ProjectOverview: React.FC<ProjectOverviewProps> = ({
   documents,
   folders = [],
   onSelectDoc,
-  onCreateDocWithTemplate,
   onCreateDocWithStage,
-  onCreateFolder,
   onRenameProject,
   onDeleteProject,
-  onOpenDocuments,
   onOpenTodos,
   todoCount,
-  storageMode,
 }) => {
   const [showExportModal, setShowExportModal] = useState(false);
   const [copied, setCopied] = useState(false);
-
-  // Evaluate the 5 Standing-Out Pillars
-  const pillarStatuses: ScorecardPillarStatus[] = STANDING_OUT_TEMPLATES.map((tmpl) => {
-    let matchingDoc: DocumentWithParsedFrontmatter | undefined;
-
-    switch (tmpl.pillarKey) {
-      case 'tradeoffs':
-        matchingDoc = documents.find(
-          (d) =>
-            d.stage === 'architecture' ||
-            d.archetype === 'adr' ||
-            d.title.toLowerCase().includes('adr') ||
-            d.title.toLowerCase().includes('trade-off') ||
-            d.content_md.toLowerCase().includes('decision')
-        );
-        break;
-      case 'cicd':
-        matchingDoc = documents.find(
-          (d) =>
-            d.stage === 'deployment' ||
-            d.archetype === 'release_runbook' ||
-            d.title.toLowerCase().includes('runbook') ||
-            d.title.toLowerCase().includes('ci/cd') ||
-            d.content_md.toLowerCase().includes('pipeline')
-        );
-        break;
-      case 'what_went_wrong':
-        matchingDoc = documents.find(
-          (d) =>
-            d.archetype === 'postmortem' ||
-            d.stage === 'operations' ||
-            d.title.toLowerCase().includes('post-mortem') ||
-            d.title.toLowerCase().includes('bottleneck') ||
-            d.title.toLowerCase().includes('what went wrong') ||
-            d.content_md.toLowerCase().includes('root cause')
-        );
-        break;
-      case 'verification':
-        matchingDoc = documents.find(
-          (d) =>
-            d.stage === 'testing' ||
-            d.archetype === 'test_strategy' ||
-            d.title.toLowerCase().includes('qa') ||
-            d.title.toLowerCase().includes('testing') ||
-            d.content_md.toLowerCase().includes('test matrix') ||
-            d.content_md.toLowerCase().includes('benchmark')
-        );
-        break;
-      case 'quantified_impact':
-        matchingDoc = documents.find(
-          (d) =>
-            d.title.toLowerCase().includes('impact') ||
-            d.title.toLowerCase().includes('metrics') ||
-            d.title.toLowerCase().includes('resume') ||
-            d.content_md.toLowerCase().includes('resume bullet') ||
-            d.content_md.toLowerCase().includes('operational metrics')
-        );
-        break;
-    }
-
-    return {
-      template: tmpl,
-      isDocumented: !!matchingDoc,
-      matchingDoc,
-    };
-  });
-
-  // 6th Pillar: Modular Domain Hierarchy & System Architecture Separation
-  const hasDomainFolders = Boolean(folders && folders.length > 0);
-  const folderizedDocsCount = documents.filter((d) => !!d.folder_id).length;
-  const isDomainOrganized = Boolean(hasDomainFolders && (documents.length === 0 || folderizedDocsCount > 0));
-
-  const documentedCount = pillarStatuses.filter((p) => p.isDocumented).length + (isDomainOrganized ? 1 : 0);
-  const totalPillars = pillarStatuses.length + 1; // 6 Pillars
-  const scorePercentage = Math.round((documentedCount / totalPillars) * 100);
 
   const compiledMarkdown = compileProjectCaseStudy(project, documents);
 
@@ -255,166 +153,6 @@ export const ProjectOverview: React.FC<ProjectOverviewProps> = ({
               <span>To-Do List {todoCount !== undefined ? `(${todoCount})` : ''} →</span>
             </button>
           )}
-        </div>
-      </div>
-
-      {/* 6-Pillar SWE "Standing Out" Readiness Scorecard */}
-      <div className="p-6 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xs space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-100 dark:border-zinc-800 pb-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Award className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-              <h2 className="text-lg font-bold text-zinc-900 dark:text-white">
-                SWE "Standing Out" Readiness Scorecard
-              </h2>
-            </div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Evaluates whether this project demonstrates senior-level disciplines (trade-offs, CI/CD, post-mortems, deep verification, and modular domain architecture) over simple tutorial code.
-            </p>
-          </div>
-
-          {/* Score Badge & Progress */}
-          <div className="flex items-center gap-3">
-            <div className="text-right">
-              <div className="text-sm font-bold text-zinc-900 dark:text-white">
-                {documentedCount} of {totalPillars} Pillars Documented
-              </div>
-              <div className="text-[11px] text-zinc-400">
-                {scorePercentage === 100 ? '🎉 Exceptional Engineering Depth' : `${scorePercentage}% Completed`}
-              </div>
-            </div>
-            <div className="w-12 h-12 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border-2 border-indigo-500 flex items-center justify-center text-sm font-extrabold text-indigo-600 dark:text-indigo-400">
-              {scorePercentage}%
-            </div>
-          </div>
-        </div>
-
-        {/* Pillar Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {pillarStatuses.map(({ template, isDocumented, matchingDoc }) => (
-            <div
-              key={template.id}
-              className={`p-4 rounded-xl border transition-all flex flex-col justify-between ${
-                isDocumented
-                  ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-800/40'
-                  : 'bg-zinc-50 dark:bg-zinc-800/40 border-zinc-200 dark:border-zinc-800'
-              }`}
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-xs font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
-                    {template.pillarName}
-                  </span>
-                  {isDocumented ? (
-                    <span className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-100/80 dark:bg-emerald-900/60 px-2 py-0.5 rounded-full">
-                      <CheckCircle2 className="w-3 h-3" />
-                      Documented
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 bg-amber-100/80 dark:bg-amber-900/60 px-2 py-0.5 rounded-full">
-                      <AlertTriangle className="w-3 h-3" />
-                      Missing
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                  {template.shortDesc}
-                </p>
-
-                <div className="p-2 rounded-lg bg-white/70 dark:bg-zinc-900/70 border border-zinc-200/50 dark:border-zinc-800/50 text-[11px] text-zinc-500 dark:text-zinc-400 italic">
-                  💡 <strong>Interviewer value:</strong> {template.interviewerInsight}
-                </div>
-              </div>
-
-              {/* Action */}
-              <div className="pt-4 border-t border-zinc-200/50 dark:border-zinc-800/50 mt-4 flex items-center justify-between">
-                {isDocumented && matchingDoc ? (
-                  <button
-                    type="button"
-                    onClick={() => onSelectDoc(matchingDoc.id)}
-                    className="flex items-center gap-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 transition"
-                  >
-                    <span>View: {matchingDoc.title.slice(0, 24)}...</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onCreateDocWithTemplate(template)}
-                    className="flex items-center gap-1.5 text-xs font-bold text-amber-600 dark:text-amber-400 hover:text-amber-700 bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 px-3 py-1 rounded-lg transition"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>+ Document This Pillar</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-
-          {/* 6th Pillar: Modular Domain Hierarchy & System Architecture Separation */}
-          <div
-            className={`p-4 rounded-xl border transition-all flex flex-col justify-between ${
-              isDomainOrganized
-                ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-800/40'
-                : 'bg-zinc-50 dark:bg-zinc-800/40 border-zinc-200 dark:border-zinc-800'
-            }`}
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-xs font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
-                  <FolderIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                  <span>Domain Modularity & Subsystems</span>
-                </span>
-                {isDomainOrganized ? (
-                  <span className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-100/80 dark:bg-emerald-900/60 px-2 py-0.5 rounded-full">
-                    <CheckCircle2 className="w-3 h-3" />
-                    Documented
-                  </span>
-                ) : (
-                  <span className="flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 bg-amber-100/80 dark:bg-amber-900/60 px-2 py-0.5 rounded-full">
-                    <AlertTriangle className="w-3 h-3" />
-                    Missing
-                  </span>
-                )}
-              </div>
-
-              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Organize technical specifications, RFCs, and runbooks into domain folders (e.g. Auth, Storage,
-                Networking, APIs) to prevent monolithic doc sprawl.
-              </p>
-
-              <div className="p-2 rounded-lg bg-white/70 dark:bg-zinc-900/70 border border-zinc-200/50 dark:border-zinc-800/50 text-[11px] text-zinc-500 dark:text-zinc-400 italic">
-                💡 <strong>Interviewer value:</strong> Demonstrates large-scale software engineering stewardship and
-                clean subsystem boundary partitioning.
-              </div>
-            </div>
-
-            {/* Action */}
-            <div className="pt-4 border-t border-zinc-200/50 dark:border-zinc-800/50 mt-4 flex items-center justify-between">
-              {isDomainOrganized ? (
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                  <FolderIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span>
-                    {folders.length} {folders.length === 1 ? 'Folder' : 'Folders'} ({folderizedDocsCount} docs categorized)
-                  </span>
-                </div>
-              ) : onCreateFolder ? (
-                <button
-                  type="button"
-                  onClick={onCreateFolder}
-                  className="flex items-center gap-1.5 text-xs font-bold text-amber-600 dark:text-amber-400 hover:text-amber-700 bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 px-3 py-1 rounded-lg transition"
-                >
-                  <FolderPlus className="w-3 h-3" />
-                  <span>+ Create Domain Folder</span>
-                </button>
-              ) : (
-                <span className="text-[11px] text-zinc-400">
-                  Create folders in the explorer to organize
-                </span>
-              )}
-            </div>
-          </div>
         </div>
       </div>
 

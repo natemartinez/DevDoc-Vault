@@ -135,6 +135,41 @@ export function generateDocxBlob(
             `;
           }
 
+          case 'code_snippet': {
+            const lang = (block.meta?.language || 'CODE').toUpperCase();
+            const title = block.title ? `<span style="font-weight: bold; color: #0f172a; font-size: 11pt;">${escapeHtml(block.title)}</span>` : '';
+            const file = block.meta?.filePath ? `${block.meta.filePath}${block.meta?.lineNumber ? ` : ${block.meta.lineNumber}` : ''}` : '';
+            const desc = block.meta?.description ? `<div style="font-size: 9pt; font-style: italic; color: #64748b; margin-top: 2pt;">${escapeHtml(block.meta.description)}</div>` : '';
+
+            return `
+              <div style="margin: 14pt 0; border: 1pt solid #cbd5e1; border-radius: 6pt; overflow: hidden;">
+                <div style="background-color: #f1f5f9; padding: 6pt 10pt; border-bottom: 1pt solid #cbd5e1;">
+                  ${title}
+                  <span style="font-size: 8.5pt; font-weight: bold; background-color: #e2e8f0; color: #334155; padding: 2pt 5pt; border-radius: 3pt; margin-left: 6pt;">${escapeHtml(lang)}</span>
+                  ${file ? `<div style="font-size: 8.5pt; font-family: Consolas, monospace; color: #475569; margin-top: 2pt;">${escapeHtml(file)}</div>` : ''}
+                  ${desc}
+                </div>
+                <pre style="margin: 0; padding: 10pt; background-color: #0f172a; color: #f8fafc; font-family: Consolas, 'Courier New', monospace; font-size: 9pt; line-height: 1.4; overflow-x: auto;">${escapeHtml(block.content.trim())}</pre>
+              </div>
+            `;
+          }
+
+          case 'divider':
+            return '<hr style="border: 0; border-top: 1pt solid #cbd5e1; margin: 14pt 0;" />';
+
+          case 'image': {
+            if (!block.content.trim()) return '';
+            const caption = block.title
+              ? `<div style="font-size: 9pt; color: #64748b; margin-top: 4pt;">${escapeHtml(block.title)}</div>`
+              : '';
+            return `
+              <div style="margin: 14pt 0; text-align: center;">
+                <img src="${escapeHtml(block.content.trim())}" alt="${escapeHtml(String(block.meta?.alt || ''))}" style="max-width: 100%; height: auto;" />
+                ${caption}
+              </div>
+            `;
+          }
+
           case 'text':
           default: {
             if (!block.content.trim()) return '';

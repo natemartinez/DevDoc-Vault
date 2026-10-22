@@ -13,6 +13,9 @@ import {
   Lock,
   Heading as HeadingIcon,
   FileText,
+  Code2,
+  Image as ImageIcon,
+  Minus,
 } from 'lucide-react';
 import { type BlockType } from '../../types/blocks';
 
@@ -84,6 +87,21 @@ const TYPE_CONFIG: Record<
     icon: FileText,
     color: 'text-zinc-600 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700',
   },
+  code_snippet: {
+    label: 'Code Snippet',
+    icon: Code2,
+    color: 'text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/50 border-violet-200 dark:border-violet-800/80',
+  },
+  image: {
+    label: 'Image',
+    icon: ImageIcon,
+    color: 'text-fuchsia-600 dark:text-fuchsia-400 bg-fuchsia-50 dark:bg-fuchsia-950/50 border-fuchsia-200 dark:border-fuchsia-800/80',
+  },
+  divider: {
+    label: 'Divider',
+    icon: Minus,
+    color: 'text-zinc-600 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700',
+  },
 };
 
 export const BlockWrapper: React.FC<BlockWrapperProps> = ({
@@ -107,7 +125,7 @@ export const BlockWrapper: React.FC<BlockWrapperProps> = ({
   if (isRenderMode) {
     return (
       <div className="relative my-2.5 transition-all">
-        {title && type !== 'heading' && type !== 'text' && (
+        {title && type !== 'heading' && type !== 'text' && type !== 'code_snippet' && type !== 'divider' && (
           <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 mb-1.5">
             {title}
           </h3>
@@ -119,7 +137,7 @@ export const BlockWrapper: React.FC<BlockWrapperProps> = ({
 
   const config = TYPE_CONFIG[type] || TYPE_CONFIG.text;
   const IconComponent = config.icon;
-  const showTitleInput = type !== 'heading' && type !== 'text';
+  const showTitleInput = type !== 'heading' && type !== 'text' && type !== 'code_snippet' && type !== 'divider';
 
   return (
     <div
@@ -147,7 +165,7 @@ export const BlockWrapper: React.FC<BlockWrapperProps> = ({
 
           {/* Type Badge */}
           <div
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${config.color}`}
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.625rem] font-semibold border ${config.color}`}
           >
             <IconComponent className="w-3 h-3" />
             <span>{config.label}</span>

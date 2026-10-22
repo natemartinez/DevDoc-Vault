@@ -68,7 +68,7 @@ export const StageBadge: React.FC<StageBadgeProps> = ({
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${styles.bg} ${styles.text} ${styles.border} ${className}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[0.6875rem] font-medium border ${styles.bg} ${styles.text} ${styles.border} ${className}`}
     >
       {showIcon && <span className={`w-1.5 h-1.5 rounded-full ${styles.dot}`} />}
       <span className="capitalize">{config.label}</span>

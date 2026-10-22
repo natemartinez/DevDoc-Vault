@@ -1,4 +1,5 @@
 import React from 'react';
+import { MarkdownText } from '../MarkdownText';
 
 interface TextBlockProps {
   content: string;
@@ -13,17 +14,9 @@ export const TextBlock: React.FC<TextBlockProps> = ({
 }) => {
   if (isRenderMode) {
     if (!content.trim()) return null;
-    const paragraphs = content.split(/\n\n+/);
     return (
-      <div className="space-y-2 my-1.5">
-        {paragraphs.map((p, i) => (
-          <p
-            key={i}
-            className="text-xs sm:text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed font-sans"
-          >
-            {p}
-          </p>
-        ))}
+      <div className="my-1.5 font-sans">
+        <MarkdownText content={content} />
       </div>
     );
   }

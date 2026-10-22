@@ -1,5 +1,6 @@
 import React from 'react';
 import { Info, AlertTriangle, Lightbulb } from 'lucide-react';
+import { MarkdownText } from '../MarkdownText';
 
 interface CalloutBlockProps {
   content: string;
@@ -54,13 +55,13 @@ export const CalloutBlock: React.FC<CalloutBlockProps> = ({
       <div className={`rounded-r-xl p-3.5 my-2 space-y-1.5 ${currentTone.containerColor}`}>
         <div className="flex items-center gap-1.5">
           <IconComponent className={`w-3.5 h-3.5 ${currentTone.iconColor}`} />
-          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+          <span className="text-[0.625rem] font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
             {currentTone.label}
           </span>
         </div>
-        <p className="text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed font-sans pl-5">
-          {content}
-        </p>
+        <div className="pl-5 font-sans">
+          <MarkdownText content={content} />
+        </div>
       </div>
     );
   }
@@ -71,7 +72,7 @@ export const CalloutBlock: React.FC<CalloutBlockProps> = ({
       <div className="flex items-center justify-between pb-1.5 border-b border-black/5 dark:border-white/5 opacity-80 hover:opacity-100 transition-opacity">
         <div className="flex items-center gap-1.5">
           <IconComponent className={`w-3.5 h-3.5 ${currentTone.iconColor}`} />
-          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+          <span className="text-[0.625rem] font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
             {currentTone.label}
           </span>
         </div>
@@ -82,7 +83,7 @@ export const CalloutBlock: React.FC<CalloutBlockProps> = ({
               key={t.id}
               type="button"
               onClick={() => handleToneChange(t.id)}
-              className={`text-[9px] px-1.5 py-0.5 rounded font-medium border transition ${
+              className={`text-[0.5625rem] px-1.5 py-0.5 rounded font-medium border transition ${
                 tone === t.id
                   ? t.badgeColor
                   : 'border-transparent text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'

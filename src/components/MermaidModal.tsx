@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import mermaid from 'mermaid';
+import { applyFlowchartDescriptions, parseFlowchartModel } from '../lib/flowchart';
+import { FlowPointDescriptions } from './FlowPointDescriptions';
+import { MermaidVisualBuilder } from './MermaidVisualBuilder';
 import {
   X,
   Check,
@@ -16,6 +19,7 @@ import {
   Code2,
   Download,
   Copy,
+  Workflow,
 } from 'lucide-react';
 
 interface MermaidModalProps {
@@ -23,6 +27,7 @@ interface MermaidModalProps {
   initialChart: string;
   onClose: () => void;
   onSave?: (updatedChart: string) => void;
+  initialEditorMode?: 'build' | 'code';
 }
 
 // Preset templates for rapid diagram architecture
@@ -125,17 +130,25 @@ const PRESET_TEMPLATES: Record<string, { name: string; template: string; icon: s
   },
 };
 
+function getPreferredEditorMode(chart: string): 'build' | 'code' {
+  if (!chart.trim()) return 'build';
+  const model = parseFlowchartModel(chart);
+  return model && !model.hasAdvancedSyntax ? 'build' : 'code';
+}
+
 export const MermaidModal: React.FC<MermaidModalProps> = ({
   isOpen,
   initialChart,
   onClose,
   onSave,
+  initialEditorMode,
 }) => {
   const [chartCode, setChartCode] = useState(initialChart);
   const [svgOutput, setSvgOutput] = useState<string>('');
   const [renderError, setRenderError] = useState<string | null>(null);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [copied, setCopied] = useState(false);
+  const [editorMode, setEditorMode] = useState<'build' | 'code'>('build');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -145,8 +158,9 @@ export const MermaidModal: React.FC<MermaidModalProps> = ({
       setChartCode(initialChart.trim());
       setZoomLevel(1);
       setRenderError(null);
+      setEditorMode(initialEditorMode || getPreferredEditorMode(initialChart));
     }
-  }, [isOpen, initialChart]);
+  }, [isOpen, initialChart, initialEditorMode]);
 
   // Live rendering on code change with debounce
   useEffect(() => {
@@ -162,7 +176,7 @@ export const MermaidModal: React.FC<MermaidModalProps> = ({
 
       try {
         const tempId = `mermaid_editor_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-        const { svg } = await mermaid.render(tempId, chartCode.trim());
+        const { svg } = await mermaid.render(tempId, applyFlowchartDescriptions(chartCode.trim()));
         if (isMounted) {
           setSvgOutput(svg);
           setRenderError(null);
@@ -250,13 +264,13 @@ export const MermaidModal: React.FC<MermaidModalProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-                <span>Interactive Mermaid Studio</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 font-mono font-medium border border-purple-200 dark:border-purple-800/60">
+                <span>Visual Diagram Builder</span>
+                <span className="text-[0.625rem] px-2 py-0.5 rounded-full bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 font-mono font-medium border border-purple-200 dark:border-purple-800/60">
                   Live Preview
                 </span>
               </h2>
-              <p className="text-[11px] text-zinc-400">
-                Visually assemble flowcharts, sequence diagrams, and architecture topologies.
+              <p className="text-[0.6875rem] text-zinc-400">
+                Build flowcharts with flow points, connections, and descriptions. No Mermaid syntax required.
               </p>
             </div>
           </div>
@@ -286,15 +300,18 @@ export const MermaidModal: React.FC<MermaidModalProps> = ({
 
         {/* Preset Archetypes Bar */}
         <div className="px-4 py-2 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-zinc-100/60 dark:bg-zinc-900/30 flex items-center gap-2 overflow-x-auto text-xs">
-          <span className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider flex-shrink-0">
-            Presets:
+          <span className="text-[0.6875rem] font-semibold text-zinc-500 uppercase tracking-wider flex-shrink-0">
+            Templates:
           </span>
           {Object.entries(PRESET_TEMPLATES).map(([key, item]) => (
             <button
               key={key}
               type="button"
-              onClick={() => setChartCode(item.template)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-purple-50 dark:hover:bg-purple-950/40 hover:text-purple-600 dark:hover:text-purple-400 text-zinc-700 dark:text-zinc-300 text-[11px] font-medium transition flex-shrink-0 shadow-2xs"
+              onClick={() => {
+                setChartCode(item.template);
+                setEditorMode(getPreferredEditorMode(item.template));
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-purple-50 dark:hover:bg-purple-950/40 hover:text-purple-600 dark:hover:text-purple-400 text-zinc-700 dark:text-zinc-300 text-[0.6875rem] font-medium transition flex-shrink-0 shadow-2xs"
             >
               <span>{item.name}</span>
             </button>
@@ -302,7 +319,8 @@ export const MermaidModal: React.FC<MermaidModalProps> = ({
         </div>
 
         {/* Quick Syntax Insertion Palette */}
-        <div className="px-4 py-2 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 flex items-center gap-1.5 overflow-x-auto text-[11px]">
+        {editorMode === 'code' && (
+        <div className="px-4 py-2 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 flex items-center gap-1.5 overflow-x-auto text-[0.6875rem]">
           <span className="text-zinc-400 font-medium mr-1 flex-shrink-0">Add Element:</span>
 
           <button
@@ -390,31 +408,77 @@ export const MermaidModal: React.FC<MermaidModalProps> = ({
             subgraph
           </button>
         </div>
+        )}
 
         {/* Main Split Body */}
         <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
-          {/* Left: Code Editor Pane */}
+          {/* Left: Visual Builder or Advanced Code */}
           <div className="w-full md:w-1/2 flex flex-col border-b md:border-b-0 md:border-r border-zinc-200 dark:border-zinc-800 h-1/2 md:h-full bg-zinc-50/50 dark:bg-zinc-950/50">
-            <div className="px-4 py-2 border-b border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-between text-xs font-semibold text-zinc-600 dark:text-zinc-400">
-              <span>Mermaid Source</span>
-              <button
-                type="button"
-                onClick={handleCopyCode}
-                className="flex items-center gap-1 text-[11px] text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
-              >
-                {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
-              </button>
+            <div className="px-3 py-2 border-b border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-between gap-2">
+              <div className="flex items-center bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-lg text-[0.6875rem] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setEditorMode('build')}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-md transition ${
+                    editorMode === 'build'
+                      ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 shadow-2xs'
+                      : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <Workflow className="w-3 h-3" />
+                  <span>Build</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditorMode('code')}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-md transition ${
+                    editorMode === 'code'
+                      ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 shadow-2xs'
+                      : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <Code2 className="w-3 h-3" />
+                  <span>Advanced Code</span>
+                </button>
+              </div>
+
+              {editorMode === 'code' && (
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  className="flex items-center gap-1 text-[0.6875rem] text-zinc-500 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                >
+                  {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                  <span>{copied ? 'Copied' : 'Copy'}</span>
+                </button>
+              )}
             </div>
 
-            <textarea
-              ref={textareaRef}
-              value={chartCode}
-              onChange={(e) => setChartCode(e.target.value)}
-              placeholder="Enter Mermaid diagram code..."
-              spellCheck={false}
-              className="flex-1 w-full p-4 font-mono text-xs leading-relaxed text-zinc-900 dark:text-zinc-100 bg-transparent resize-none focus:outline-none placeholder:text-zinc-400"
-            />
+            {editorMode === 'build' ? (
+              <MermaidVisualBuilder
+                chart={chartCode}
+                onChange={setChartCode}
+                onSwitchToCode={() => setEditorMode('code')}
+              />
+            ) : (
+              <>
+                <textarea
+                  ref={textareaRef}
+                  value={chartCode}
+                  onChange={(e) => setChartCode(e.target.value)}
+                  placeholder="Enter Mermaid diagram code..."
+                  spellCheck={false}
+                  className="flex-1 w-full p-4 font-mono text-xs leading-relaxed text-zinc-900 dark:text-zinc-100 bg-transparent resize-none focus:outline-none placeholder:text-zinc-400"
+                />
+
+                <FlowPointDescriptions
+                  chart={chartCode}
+                  onChange={setChartCode}
+                  compact
+                  className="mx-3 mb-3 flex-shrink-0"
+                />
+              </>
+            )}
 
             {/* Error banner if syntax fails */}
             {renderError && (
@@ -422,7 +486,7 @@ export const MermaidModal: React.FC<MermaidModalProps> = ({
                 <AlertCircle className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
                 <div>
                   <p className="font-semibold">Syntax Check</p>
-                  <p className="text-[11px] opacity-90">{renderError}</p>
+                  <p className="text-[0.6875rem] opacity-90">{renderError}</p>
                 </div>
               </div>
             )}
@@ -443,7 +507,7 @@ export const MermaidModal: React.FC<MermaidModalProps> = ({
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
-                <span className="text-[11px] font-mono w-10 text-center text-zinc-500">
+                <span className="text-[0.6875rem] font-mono w-10 text-center text-zinc-500">
                   {Math.round(zoomLevel * 100)}%
                 </span>
                 <button
@@ -465,7 +529,7 @@ export const MermaidModal: React.FC<MermaidModalProps> = ({
                 <button
                   type="button"
                   onClick={handleDownloadSvg}
-                  className="flex items-center gap-1 ml-2 px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 text-[11px]"
+                  className="flex items-center gap-1 ml-2 px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 text-[0.6875rem]"
                   title="Download diagram as SVG"
                 >
                   <Download className="w-3 h-3" />

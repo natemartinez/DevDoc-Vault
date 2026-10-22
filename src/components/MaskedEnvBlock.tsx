@@ -43,7 +43,7 @@ export const MaskedEnvBlock: React.FC<MaskedEnvBlockProps> = ({ content }) => {
       <div className="flex items-center justify-between px-4 py-2.5 bg-zinc-900 border-b border-zinc-800/80">
         <div className="flex items-center gap-2">
           <Lock className="w-3.5 h-3.5 text-amber-400" />
-          <span className="text-[11px] font-medium tracking-wide uppercase text-zinc-400">
+          <span className="text-[0.6875rem] font-medium tracking-wide uppercase text-zinc-400">
             Masked Environment Variables (.env)
           </span>
         </div>
@@ -51,7 +51,7 @@ export const MaskedEnvBlock: React.FC<MaskedEnvBlockProps> = ({ content }) => {
           <button
             type="button"
             onClick={() => setRevealed(!revealed)}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] font-sans transition-colors"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[0.6875rem] font-sans transition-colors"
             title={revealed ? 'Hide values' : 'Reveal secrets'}
           >
             {revealed ? (
@@ -69,7 +69,7 @@ export const MaskedEnvBlock: React.FC<MaskedEnvBlockProps> = ({ content }) => {
           <button
             type="button"
             onClick={handleCopyRaw}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] font-sans transition-colors"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[0.6875rem] font-sans transition-colors"
             title="Copy as raw .env string"
           >
             {copied ? (

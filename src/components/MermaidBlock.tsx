@@ -2,6 +2,7 @@ import React, { useEffect, useId, useState } from 'react';
 import mermaid from 'mermaid';
 import { AlertCircle, Copy, Check, Edit3, Maximize2, Layers } from 'lucide-react';
 import { MermaidModal } from './MermaidModal';
+import { applyFlowchartDescriptions } from '../lib/flowchart';
 
 interface MermaidBlockProps {
   chart: string;
@@ -33,10 +34,16 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
     let isMounted = true;
     setError(null);
 
-    const renderChart = async () => {
+    const timer = setTimeout(async () => {
+      if (!chart.trim()) {
+        if (isMounted) setSvg('');
+        return;
+      }
+
       try {
         const id = `mermaid_${uniqueId}_${Math.floor(Math.random() * 10000)}`;
-        const { svg: renderedSvg } = await mermaid.render(id, chart.trim());
+        const renderableChart = applyFlowchartDescriptions(chart.trim());
+        const { svg: renderedSvg } = await mermaid.render(id, renderableChart);
         if (isMounted) {
           setSvg(renderedSvg);
         }
@@ -45,14 +52,11 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
           setError(err instanceof Error ? err.message : 'Failed to render Mermaid diagram');
         }
       }
-    };
-
-    if (chart.trim()) {
-      renderChart();
-    }
+    }, 250);
 
     return () => {
       isMounted = false;
+      clearTimeout(timer);
     };
   }, [chart, uniqueId]);
 
@@ -82,10 +86,10 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
               </button>
             )}
           </div>
-          <pre className="overflow-x-auto text-[11px] p-2 rounded bg-black/5 dark:bg-black/30 whitespace-pre-wrap">
+          <pre className="overflow-x-auto text-[0.6875rem] p-2 rounded bg-black/5 dark:bg-black/30 whitespace-pre-wrap">
             {chart}
           </pre>
-          <p className="mt-2 text-[10px] text-amber-600 dark:text-amber-400">{error}</p>
+          <p className="mt-2 text-[0.625rem] text-amber-600 dark:text-amber-400">{error}</p>
         </div>
       ) : (
         <div
@@ -99,7 +103,7 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-zinc-200/50 dark:border-zinc-800/50 text-xs text-zinc-500 opacity-70 group-hover:opacity-100 transition-opacity">
               <div className="flex items-center gap-2">
                 <Layers className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                <span className="font-mono text-[11px] uppercase tracking-wider font-semibold text-zinc-700 dark:text-zinc-300">
+                <span className="font-mono text-[0.6875rem] uppercase tracking-wider font-semibold text-zinc-700 dark:text-zinc-300">
                   Diagram
                 </span>
               </div>
@@ -108,7 +112,7 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEditorOpen(true)}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-purple-50 dark:bg-purple-950/50 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-100 text-[11px] font-medium transition"
+                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-purple-50 dark:bg-purple-950/50 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-100 text-[0.6875rem] font-medium transition"
                   title="Open Interactive Mermaid Studio to edit this diagram"
                 >
                   <Edit3 className="w-3 h-3 text-purple-600 dark:text-purple-400" />
@@ -118,7 +122,7 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEditorOpen(true)}
-                  className="p-1 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 text-[11px] transition"
+                  className="p-1 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 text-[0.6875rem] transition"
                   title="Fullscreen / Studio view"
                 >
                   <Maximize2 className="w-3 h-3" />
@@ -127,7 +131,7 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
                 <button
                   type="button"
                   onClick={handleCopySource}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-[11px] text-zinc-600 dark:text-zinc-300 transition"
+                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-[0.6875rem] text-zinc-600 dark:text-zinc-300 transition"
                   title="Copy Mermaid source code"
                 >
                   {copied ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
@@ -149,6 +153,7 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
         <MermaidModal
           isOpen={isEditorOpen}
           initialChart={chart}
+          initialEditorMode={error ? 'code' : undefined}
           onClose={() => setIsEditorOpen(false)}
           onSave={onSaveChart}
         />

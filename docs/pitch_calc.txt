@@ -1,0 +1,24 @@
+According to the Statcast dataset, the league-average breakdown for all pitches thrown is
+:
+Ball: 35.9%
+Called Strike: 17.1%
+Swinging Strike (Whiff): 9.9%
+Foul Ball: 17.9%
+Hit Into Play: 18.2%
+Under your new structure, we divide these into two high-level paths: No Contact (Ball, Called Strike, Swinging Strike) and Contact (Foul, Hit Into Play).
+1. High-Level Pitch Resolution (36% Contact / 64% No Contact)
+Contact (Bat Touches Ball): Foul (17.9%) + Hit Into Play (18.2%) = 36.1% of all pitches
+.
+No Contact: Ball (35.9%) + Called Strike (17.1%) + Swinging Strike (9.9%) = 62.9% of all pitches
+.
+2. The No-Contact Branch (64% of pitches)
+If no contact is made, we normalize the remaining categories within this 62.9% probability space
+:
+Ball: 35.9%÷62.9% = 57.1%
+Called Strike: 17.1%÷62.9% = 27.2%
+Swinging Strike (Whiff): 9.9%÷62.9% = 15.7%
+3. The Contact Branch (36% of pitches)
+If the bat touches the ball, we pass control to your new contact function. This branch is a near-perfect 50/50 split in real life
+:
+Foul Ball: 17.9%÷36.1% = 49.6%
+Ball in Play (Hit or Out): 18.2%÷36.1% = 50.4%

@@ -12,6 +12,8 @@ import type {
   TodoItem,
   CreateTodoInput,
   UpdateTodoInput,
+  ArchiveRecord,
+  CreateArchiveInput,
 } from '@/types/vault';
 import {
   getLocalProjects,
@@ -35,6 +37,10 @@ import {
   createLocalTodo,
   saveLocalTodo,
   deleteLocalTodo,
+  getLocalArchives,
+  createLocalArchive,
+  saveLocalArchive,
+  deleteLocalArchive,
 } from './storage';
 
 const SERVER_URL_KEY = 'vault_server_url';
@@ -300,14 +306,14 @@ export async function fetchFolders(projectId: string): Promise<Folder[]> {
 
 export async function createFolderApi(data: CreateFolderInput): Promise<Folder> {
   if (getStorageMode() === 'local') {
-    return createLocalFolder(data.project_id, data.name);
+    return createLocalFolder(data.project_id, data.name, data.stage);
   }
 
   try {
     const res = await fetch(apiUrl(`/api/projects/${encodeURIComponent(data.project_id)}/folders`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: data.name }),
+      body: JSON.stringify({ name: data.name, stage: data.stage }),
     });
     if (!res.ok) {
       throw new Error(`Server returned HTTP ${res.status}`);
@@ -318,20 +324,24 @@ export async function createFolderApi(data: CreateFolderInput): Promise<Folder> 
     }
     return json.data;
   } catch {
-    return createLocalFolder(data.project_id, data.name);
+    return createLocalFolder(data.project_id, data.name, data.stage);
   }
 }
 
-export async function renameFolderApi(id: string, name: string): Promise<Folder> {
+export async function renameFolderApi(
+  id: string,
+  name: string,
+  stage?: LifecycleStage
+): Promise<Folder> {
   if (getStorageMode() === 'local') {
-    return renameLocalFolder(id, name);
+    return renameLocalFolder(id, name, stage);
   }
 
   try {
     const res = await fetch(apiUrl(`/api/folders/${encodeURIComponent(id)}`), {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, stage }),
     });
     if (!res.ok) {
       throw new Error(`Server returned HTTP ${res.status}`);
@@ -343,7 +353,7 @@ export async function renameFolderApi(id: string, name: string): Promise<Folder>
     return json.data;
   } catch (err) {
     console.warn('Server renameFolder failed, falling back to local storage:', err);
-    return renameLocalFolder(id, name);
+    return renameLocalFolder(id, name, stage);
   }
 }
 
@@ -671,6 +681,126 @@ export async function deleteTodoApi(id: string): Promise<boolean> {
     } catch {}
   } catch {
     await deleteLocalTodo(id);
+  }
+
+  return true;
+}
+
+// ==========================================
+// Archived To-Do Tasks & Checklists
+// ==========================================
+
+export async function fetchArchives(projectId: string): Promise<ArchiveRecord[]> {
+  if (getStorageMode() === 'local') {
+    return getLocalArchives(projectId);
+  }
+
+  try {
+    const res = await fetch(apiUrl(`/api/projects/${encodeURIComponent(projectId)}/archives`));
+    if (!res.ok) {
+      return getLocalArchives(projectId);
+    }
+    const json: ServerActionResult<ArchiveRecord[]> = await res.json();
+    if (!json.success || !json.data) {
+      throw new Error(json.error || 'Failed to fetch archives');
+    }
+
+    const serverArchives = json.data;
+    try {
+      const localArchives = await getLocalArchives(projectId);
+      const serverIds = new Set(serverArchives.map((archive) => archive.id));
+      for (const archive of localArchives) {
+        if (!serverIds.has(archive.id)) {
+          await deleteLocalArchive(archive.id);
+        }
+      }
+      for (const archive of serverArchives) {
+        await saveLocalArchive(archive);
+      }
+    } catch {}
+
+    return serverArchives;
+  } catch {
+    return getLocalArchives(projectId);
+  }
+}
+
+export async function createArchiveApi(data: CreateArchiveInput): Promise<ArchiveRecord> {
+  if (getStorageMode() === 'local') {
+    return createLocalArchive(data);
+  }
+
+  try {
+    const res = await fetch(apiUrl('/api/archives'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      return createLocalArchive(data);
+    }
+    const json: ServerActionResult<ArchiveRecord> = await res.json();
+    if (!json.success || !json.data) {
+      throw new Error(json.error || 'Failed to archive item');
+    }
+    try {
+      await saveLocalArchive(json.data);
+    } catch {}
+    return json.data;
+  } catch {
+    return createLocalArchive(data);
+  }
+}
+
+export async function createArchivesApi(items: CreateArchiveInput[]): Promise<ArchiveRecord[]> {
+  if (items.length === 0) return [];
+  if (getStorageMode() === 'local') {
+    return Promise.all(items.map((item) => createLocalArchive(item)));
+  }
+
+  try {
+    const res = await fetch(apiUrl('/api/archives/bulk'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items }),
+    });
+    if (!res.ok) {
+      return Promise.all(items.map((item) => createLocalArchive(item)));
+    }
+    const json: ServerActionResult<ArchiveRecord[]> = await res.json();
+    if (!json.success || !json.data) {
+      throw new Error(json.error || 'Failed to archive items');
+    }
+    try {
+      for (const archive of json.data) {
+        await saveLocalArchive(archive);
+      }
+    } catch {}
+    return json.data;
+  } catch {
+    return Promise.all(items.map((item) => createLocalArchive(item)));
+  }
+}
+
+export async function deleteArchiveApi(id: string): Promise<boolean> {
+  if (getStorageMode() === 'local') {
+    await deleteLocalArchive(id);
+    return true;
+  }
+
+  try {
+    const res = await fetch(apiUrl(`/api/archives/${encodeURIComponent(id)}`), {
+      method: 'DELETE',
+    });
+    const json: ServerActionResult<{ id: string }> = await res.json();
+    if (!json.success) {
+      throw new Error(json.error || 'Failed to restore archive');
+    }
+    try {
+      await deleteLocalArchive(id);
+    } catch {}
+  } catch {
+    await deleteLocalArchive(id);
   }
 
   return true;

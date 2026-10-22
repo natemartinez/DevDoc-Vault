@@ -44,6 +44,10 @@ import {
   createTodoApi,
   updateTodoApi,
   deleteTodoApi,
+  fetchArchives,
+  createArchiveApi,
+  createArchivesApi,
+  deleteArchiveApi,
 } from './lib/api';
 import { DocumentEditor } from './components/DocumentEditor';
 import { ProjectOverview } from './components/ProjectOverview';
@@ -57,13 +61,18 @@ import {
   type LifecycleStage,
   type ProjectCategory,
   type TodoItem,
+  type ArchiveRecord,
+  type CreateArchiveInput,
+  LIFECYCLE_STAGES,
+  LIFECYCLE_STAGE_CONFIG,
 } from '@/types/vault';
 import {
   extractTodosFromDocuments,
   patchDocumentChecklist,
   removeTaskFromDocument,
+  getChecklistArchiveTarget,
+  isTodoArchived,
 } from './lib/todoSync';
-import { type StandingOutTemplate } from './lib/templates';
 
 export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -71,6 +80,7 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState<'projects' | 'documents'>('projects');
   const [folders, setFolders] = useState<Folder[]>([]);
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
+  const [collapsedStages, setCollapsedStages] = useState<Record<string, boolean>>({});
   const [documents, setDocuments] = useState<DocumentWithParsedFrontmatter[]>([]);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [selectedDocument, setSelectedDocument] = useState<DocumentWithParsedFrontmatter | null>(null);
@@ -78,13 +88,13 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [isCreatingDoc, setIsCreatingDoc] = useState(false);
   const [isOverviewActive, setIsOverviewActive] = useState(true);
-  const [pendingTemplate, setPendingTemplate] = useState<StandingOutTemplate | null>(null);
   const [pendingStage, setPendingStage] = useState<LifecycleStage | undefined>(undefined);
   const [targetFolderId, setTargetFolderId] = useState<string | null>(null);
 
   // Standalone and Project To-Do State
   const [projectSection, setProjectSection] = useState<'docs' | 'todos'>('docs');
   const [standaloneTodos, setStandaloneTodos] = useState<TodoItem[]>([]);
+  const [archives, setArchives] = useState<ArchiveRecord[]>([]);
   const [selectedTodoFolderId, setSelectedTodoFolderId] = useState<string | 'all' | 'root'>('all');
 
   // Project Modals State
@@ -105,9 +115,11 @@ export default function App() {
   // Folder Modals State
   const [showCreateFolderModal, setShowCreateFolderModal] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
+  const [newFolderStage, setNewFolderStage] = useState<LifecycleStage>('architecture');
   const [showRenameFolderModal, setShowRenameFolderModal] = useState(false);
   const [folderToRename, setFolderToRename] = useState<Folder | null>(null);
   const [renameFolderName, setRenameFolderName] = useState('');
+  const [renameFolderStage, setRenameFolderStage] = useState<LifecycleStage>('architecture');
   const [isRenamingFolder, setIsRenamingFolder] = useState(false);
   const [showDeleteFolderModal, setShowDeleteFolderModal] = useState(false);
   const [folderToDelete, setFolderToDelete] = useState<Folder | null>(null);
@@ -157,6 +169,7 @@ export default function App() {
     loadDocuments(selectedProjectId);
     loadFolders(selectedProjectId);
     loadTodos(selectedProjectId);
+    loadArchives(selectedProjectId);
   }, [selectedProjectId]);
 
   const loadTodos = async (projectId: string) => {
@@ -165,6 +178,15 @@ export default function App() {
       setStandaloneTodos(items);
     } catch (err: unknown) {
       console.warn('Failed to load standalone todos:', err);
+    }
+  };
+
+  const loadArchives = async (projectId: string) => {
+    try {
+      const items = await fetchArchives(projectId);
+      setArchives(items);
+    } catch (err: unknown) {
+      console.warn('Failed to load archives:', err);
     }
   };
 
@@ -206,7 +228,6 @@ export default function App() {
       setCurrentPage('documents');
       setIsOverviewActive(false);
       setIsCreatingDoc(false);
-      setPendingTemplate(null);
       setSelectedDocId(id);
       setIsMobileDrawerOpen(false);
       const detailed = await fetchDocument(id);
@@ -222,7 +243,6 @@ export default function App() {
     setIsCreatingDoc(false);
     setSelectedDocId(null);
     setSelectedDocument(null);
-    setPendingTemplate(null);
     setIsMobileDrawerOpen(false);
   };
 
@@ -235,6 +255,10 @@ export default function App() {
   const allProjectTodos = useMemo(() => {
     return [...docTodos, ...standaloneTodos];
   }, [docTodos, standaloneTodos]);
+
+  const activeProjectTodos = useMemo(() => {
+    return allProjectTodos.filter((todo) => !isTodoArchived(todo, archives));
+  }, [allProjectTodos, archives]);
 
   // Toggle todo completion
   const handleToggleTodo = async (todo: TodoItem) => {
@@ -323,6 +347,107 @@ export default function App() {
         setError(err instanceof Error ? err.message : 'Failed to delete task');
       }
     }
+
+    const relatedArchives = archives.filter(
+      (archive) => archive.scope === 'task' && archive.target_id === todo.id
+    );
+    for (const archive of relatedArchives) {
+      await deleteArchiveApi(archive.id);
+    }
+    if (relatedArchives.length > 0) {
+      setArchives((prev) =>
+        prev.filter(
+          (archive) => !(archive.scope === 'task' && archive.target_id === todo.id)
+        )
+      );
+    }
+  };
+
+  const mergeArchives = (incoming: ArchiveRecord[]) => {
+    setArchives((prev) => {
+      const map = new Map(prev.map((archive) => [`${archive.scope}:${archive.target_id}`, archive]));
+      for (const archive of incoming) {
+        map.set(`${archive.scope}:${archive.target_id}`, archive);
+      }
+      return Array.from(map.values()).sort((a, b) =>
+        b.archived_at.localeCompare(a.archived_at)
+      );
+    });
+  };
+
+  const handleArchiveTodo = async (todo: TodoItem) => {
+    if (!selectedProjectId) return;
+    try {
+      const archive = await createArchiveApi({
+        project_id: selectedProjectId,
+        document_id: todo.document_id || null,
+        folder_id: todo.folder_id || null,
+        section_title: todo.section_title,
+        scope: 'task',
+        target_id: todo.id,
+        text: todo.text,
+      });
+      mergeArchives([archive]);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to archive task');
+    }
+  };
+
+  const handleArchiveCompleted = async (items: TodoItem[]) => {
+    if (!selectedProjectId || items.length === 0) return;
+    try {
+      const archives = await createArchivesApi(
+        items.map((todo) => ({
+          project_id: selectedProjectId,
+          document_id: todo.document_id || null,
+          folder_id: todo.folder_id || null,
+          section_title: todo.section_title,
+          scope: 'task' as const,
+          target_id: todo.id,
+          text: todo.text,
+        }))
+      );
+      mergeArchives(archives);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to archive completed tasks');
+    }
+  };
+
+  const handleArchiveChecklist = async (items: TodoItem[]) => {
+    if (!selectedProjectId) return;
+    const byTarget = new Map<string, CreateArchiveInput>();
+
+    for (const todo of items) {
+      if (todo.source !== 'doc_checklist' || !todo.document_id) continue;
+      const targetId = getChecklistArchiveTarget(todo.document_id, todo.section_title);
+      if (byTarget.has(targetId)) continue;
+      byTarget.set(targetId, {
+        project_id: selectedProjectId,
+        document_id: todo.document_id,
+        folder_id: todo.folder_id || null,
+        section_title: todo.section_title,
+        scope: 'checklist',
+        target_id: targetId,
+      });
+    }
+
+    if (byTarget.size === 0) return;
+
+    try {
+      const archives = await createArchivesApi(Array.from(byTarget.values()));
+      mergeArchives(archives);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to archive checklist');
+    }
+  };
+
+  const handleRestoreArchive = async (archive: ArchiveRecord) => {
+    try {
+      await deleteArchiveApi(archive.id);
+      setArchives((prev) => prev.filter((item) => item.id !== archive.id));
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to restore archive');
+    }
   };
 
   const handleNavigateToDocFromTodo = (docId: string) => {
@@ -407,6 +532,14 @@ export default function App() {
     }));
   };
 
+  const handleToggleStageCollapse = (stage: LifecycleStage, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setCollapsedStages((prev) => ({
+      ...prev,
+      [stage]: !prev[stage],
+    }));
+  };
+
   const handleCreateFolder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newFolderName.trim() || !selectedProjectId) return;
@@ -414,9 +547,17 @@ export default function App() {
       const created = await createFolderApi({
         project_id: selectedProjectId,
         name: newFolderName.trim(),
+        stage: newFolderStage,
       });
-      setFolders((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
+      setFolders((prev) =>
+        [...prev, created].sort((a, b) => {
+          const aStage = a.stage || 'architecture';
+          const bStage = b.stage || 'architecture';
+          return aStage === bStage ? a.name.localeCompare(b.name) : aStage.localeCompare(bStage);
+        })
+      );
       setNewFolderName('');
+      setNewFolderStage('architecture');
       setShowCreateFolderModal(false);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to create folder');
@@ -427,6 +568,7 @@ export default function App() {
     e?.stopPropagation();
     setFolderToRename(folder);
     setRenameFolderName(folder.name);
+    setRenameFolderStage(folder.stage || 'architecture');
     setShowRenameFolderModal(true);
   };
 
@@ -435,12 +577,16 @@ export default function App() {
     if (!folderToRename || !renameFolderName.trim()) return;
     try {
       setIsRenamingFolder(true);
-      const updated = await renameFolderApi(folderToRename.id, renameFolderName.trim());
+      const updated = await renameFolderApi(
+        folderToRename.id,
+        renameFolderName.trim(),
+        renameFolderStage
+      );
       setFolders((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
       setShowRenameFolderModal(false);
       setFolderToRename(null);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to rename folder');
+      setError(err instanceof Error ? err.message : 'Failed to update folder');
     } finally {
       setIsRenamingFolder(false);
     }
@@ -476,6 +622,7 @@ export default function App() {
       setIsDeletingProject(true);
       const targetId = projectToDelete.id;
       await deleteProjectApi(targetId);
+      setArchives((prev) => prev.filter((archive) => archive.project_id !== targetId));
 
       const remaining = projects.filter((p) => p.id !== targetId);
       setProjects(remaining);
@@ -514,7 +661,6 @@ export default function App() {
       setSelectedDocId(saved.id);
       setSelectedDocument(saved);
       setIsCreatingDoc(false);
-      setPendingTemplate(null);
       setTargetFolderId(null);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to save document');
@@ -532,6 +678,7 @@ export default function App() {
         setSelectedDocument(null);
         setIsOverviewActive(true);
       }
+      setArchives((prev) => prev.filter((archive) => archive.document_id !== id));
       await loadDocuments(selectedProjectId);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to delete document');
@@ -539,27 +686,13 @@ export default function App() {
   };
 
   // Start new document creation (blank or template, optional folderId)
-  const handleStartNewDoc = (folderId?: string | null) => {
+  const handleStartNewDoc = (folderId?: string | null, stage?: LifecycleStage) => {
     setCurrentPage('documents');
     setIsOverviewActive(false);
     setSelectedDocId(null);
     setSelectedDocument(null);
-    setPendingTemplate(null);
-    setPendingStage(undefined);
+    setPendingStage(stage);
     setTargetFolderId(folderId ?? null);
-    setIsCreatingDoc(true);
-    setIsMobileDrawerOpen(false);
-  };
-
-  // Start new document with a specific Standing Out template
-  const handleCreateDocWithTemplate = (template: StandingOutTemplate) => {
-    setCurrentPage('documents');
-    setIsOverviewActive(false);
-    setSelectedDocId(null);
-    setSelectedDocument(null);
-    setPendingTemplate(template);
-    setPendingStage(template.stage);
-    setTargetFolderId(null);
     setIsCreatingDoc(true);
     setIsMobileDrawerOpen(false);
   };
@@ -570,7 +703,6 @@ export default function App() {
     setIsOverviewActive(false);
     setSelectedDocId(null);
     setSelectedDocument(null);
-    setPendingTemplate(null);
     setPendingStage(stage);
     setTargetFolderId(null);
     setIsCreatingDoc(true);
@@ -627,7 +759,7 @@ export default function App() {
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 mt-2 text-[10px] text-zinc-400">
+        <div className="flex items-center gap-1.5 mt-2 text-[0.625rem] text-zinc-400">
           <Clock className="w-3 h-3 text-zinc-400 flex-shrink-0" />
           <span>{new Date(doc.updated_at).toLocaleDateString()}</span>
           <span className="text-zinc-300 dark:text-zinc-700">•</span>
@@ -645,17 +777,121 @@ export default function App() {
                   e.stopPropagation();
                   setSearchQuery(`#${tag}`);
                 }}
-                className="px-1.5 py-0.2 rounded bg-zinc-100 dark:bg-zinc-800/90 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-600 dark:hover:text-indigo-400 text-zinc-500 dark:text-zinc-400 text-[9px] font-mono transition"
+                className="px-1.5 py-0.2 rounded bg-zinc-100 dark:bg-zinc-800/90 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-600 dark:hover:text-indigo-400 text-zinc-500 dark:text-zinc-400 text-[0.5625rem] font-mono transition"
                 title={`Filter by tag #${tag}`}
               >
                 #{tag}
               </button>
             ))}
             {doc.frontmatter.tags.length > 3 && (
-              <span className="text-[9px] text-zinc-400 self-center">
+              <span className="text-[0.5625rem] text-zinc-400 self-center">
                 +{doc.frontmatter.tags.length - 3}
               </span>
             )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderDocTreeItem = (doc: DocumentWithParsedFrontmatter) => {
+    const isSelected = selectedDocId === doc.id && !isCreatingDoc && !isOverviewActive;
+    return (
+      <div
+        key={doc.id}
+        onClick={() => handleSelectDoc(doc.id)}
+        className={`group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition ${
+          isSelected
+            ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
+            : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 hover:text-zinc-900 dark:hover:text-zinc-200'
+        }`}
+        title={doc.title}
+      >
+        <FileText
+          className={`w-3.5 h-3.5 flex-shrink-0 ${
+            isSelected ? 'text-indigo-600 dark:text-indigo-400' : 'text-zinc-400'
+          }`}
+        />
+        <span
+          className={`truncate flex-1 text-xs ${
+            isSelected ? 'font-semibold' : 'font-medium'
+          }`}
+        >
+          {doc.title || 'Untitled Document'}
+        </span>
+        <button
+          type="button"
+          onClick={(e) => handleDeleteDoc(doc.id, e)}
+          className="opacity-0 group-hover:opacity-100 p-0.5 text-zinc-400 hover:text-rose-600 transition flex-shrink-0"
+          title="Delete document"
+        >
+          <Trash2 className="w-3 h-3" />
+        </button>
+      </div>
+    );
+  };
+
+  const renderFolderTreeNode = (
+    folder: Folder,
+    folderDocs: DocumentWithParsedFrontmatter[]
+  ) => {
+    const isCollapsed = collapsedFolders[folder.id];
+
+    return (
+      <div key={folder.id}>
+        <div className="group flex items-center rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800/70 transition">
+          <button
+            type="button"
+            onClick={(e) => handleToggleFolderCollapse(folder.id, e)}
+            className="flex items-center gap-1.5 min-w-0 flex-1 px-2 py-1.5 text-left text-xs font-medium text-zinc-700 dark:text-zinc-300"
+          >
+            {isCollapsed ? (
+              <ChevronRight className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
+            )}
+            {isCollapsed ? (
+              <FolderIcon className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 flex-shrink-0" />
+            ) : (
+              <FolderOpen className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 flex-shrink-0" />
+            )}
+            <span className="truncate">{folder.name}</span>
+            <span className="ml-1 text-[0.625rem] font-mono px-1.5 py-0.2 rounded-full bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 flex-shrink-0">
+              {folderDocs.length}
+            </span>
+          </button>
+
+          <div className="flex items-center gap-0.5 pr-1 opacity-0 group-hover:opacity-100 transition flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => handleStartNewDoc(folder.id, folder.stage || 'architecture')}
+              className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+              title={`Add document to ${folder.name}`}
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => handleOpenRenameFolder(folder, e)}
+              className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition"
+              title={`Edit ${folder.name}`}
+            >
+              <Edit2 className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => handleOpenDeleteFolder(folder, e)}
+              className="p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/60 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 transition"
+              title={`Delete ${folder.name}`}
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+
+        {!isCollapsed && folderDocs.length > 0 && (
+          <div className="ml-3 pl-2 border-l border-zinc-200 dark:border-zinc-800 space-y-0.5 py-0.5">
+            {folderDocs.map(renderDocTreeItem)}
           </div>
         )}
       </div>
@@ -678,7 +914,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowNewProjectModal(true)}
-            className="flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-[11px] font-medium hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition"
+            className="flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-[0.6875rem] font-medium hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition"
             title="Create New Project"
             id="create-project-btn"
           >
@@ -764,7 +1000,7 @@ export default function App() {
 
                 <div className="flex items-center gap-1.5 flex-shrink-0 ml-1">
                   <span
-                    className={`text-[9px] px-1.5 py-0.2 rounded-full font-mono uppercase font-semibold transition ${
+                    className={`text-[0.5625rem] px-1.5 py-0.2 rounded-full font-mono uppercase font-semibold transition ${
                       cat === 'backlog'
                         ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60'
                         : cat === 'notes'
@@ -787,7 +1023,7 @@ export default function App() {
                         setIsMobileDrawerOpen(false);
                       }
                     }}
-                    className="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-zinc-100 hover:bg-indigo-600 hover:text-white dark:bg-zinc-800 dark:hover:bg-indigo-600 text-zinc-600 dark:text-zinc-300 transition"
+                    className="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[0.625rem] font-medium bg-zinc-100 hover:bg-indigo-600 hover:text-white dark:bg-zinc-800 dark:hover:bg-indigo-600 text-zinc-600 dark:text-zinc-300 transition"
                     title={`Open documents for ${proj.name}`}
                   >
                     <span>Docs</span>
@@ -819,12 +1055,12 @@ export default function App() {
       </div>
 
       {/* Footer Info */}
-      <div className="p-3 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-[11px] text-zinc-400 flex items-center justify-between">
-        <span className="font-mono text-[10px] text-zinc-400">Vault v1.0</span>
+      <div className="p-3 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-[0.6875rem] text-zinc-400 flex items-center justify-between">
+        <span className="font-mono text-[0.625rem] text-zinc-400">Vault v1.0</span>
         <button
           type="button"
           onClick={() => setShowSyncModal(true)}
-          className="font-mono text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline flex-shrink-0"
+          className="font-mono text-[0.625rem] text-indigo-600 dark:text-indigo-400 hover:underline flex-shrink-0"
         >
           {activeStorageMode === 'server' ? 'WAL Active' : 'Offline Vault'}
         </button>
@@ -887,7 +1123,7 @@ export default function App() {
               >
                 {activeProject ? activeProject.name : 'Project Documents'}
               </h2>
-              <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 font-mono mt-0.5">
+              <div className="flex items-center gap-1.5 text-[0.625rem] text-zinc-400 font-mono mt-0.5">
                 <span>{documents.length} {documents.length === 1 ? 'doc' : 'docs'}</span>
                 {activeProject?.category && (
                   <>
@@ -905,7 +1141,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowCreateFolderModal(true)}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-[11px] font-medium hover:bg-zinc-50 dark:hover:bg-zinc-700 transition shadow-2xs"
+              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-[0.6875rem] font-medium hover:bg-zinc-50 dark:hover:bg-zinc-700 transition shadow-2xs"
               title="Create New Document Folder"
               id="create-folder-btn"
             >
@@ -915,7 +1151,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleStartNewDoc()}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-[11px] font-semibold transition shadow-xs"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-[0.6875rem] font-semibold transition shadow-xs"
               title="Create New Document in this Project"
               id="create-doc-btn"
             >
@@ -952,9 +1188,9 @@ export default function App() {
         >
           <div className="flex items-center gap-2">
             <Award className={`w-4 h-4 ${isOverviewActive ? 'text-white' : 'text-indigo-600 dark:text-indigo-400'}`} />
-            <span>Project Overview & Scorecard</span>
+            <span>Project Overview</span>
           </div>
-          <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded-full ${
+          <span className={`text-[0.5625rem] font-mono px-1.5 py-0.5 rounded-full ${
             isOverviewActive ? 'bg-indigo-700 text-indigo-100' : 'bg-zinc-200 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300'
           }`}>
             Overview
@@ -980,22 +1216,22 @@ export default function App() {
                 <CheckSquare className={`w-4 h-4 flex-shrink-0 ${selectedTodoFolderId === 'all' && !isOverviewActive ? 'text-white' : 'text-indigo-600 dark:text-indigo-400'}`} />
                 <span className="truncate">All Project Tasks</span>
               </div>
-              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full flex-shrink-0 ${
+              <span className={`text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full flex-shrink-0 ${
                 selectedTodoFolderId === 'all' && !isOverviewActive ? 'bg-indigo-700 text-indigo-100' : 'bg-zinc-200 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300'
               }`}>
-                {allProjectTodos.filter((t) => t.completed).length}/{allProjectTodos.length}
+                {activeProjectTodos.filter((t) => t.completed).length}/{activeProjectTodos.length}
               </span>
             </button>
 
             {/* Component Folders */}
             <div className="pt-2 border-t border-zinc-200/60 dark:border-zinc-800/60 space-y-1">
-              <div className="px-2 py-1 flex items-center justify-between text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">
+              <div className="px-2 py-1 flex items-center justify-between text-[0.6875rem] font-semibold text-zinc-400 uppercase tracking-wider">
                 <span>Folders / Components</span>
-                <span className="text-[10px] font-mono">({folders.length})</span>
+                <span className="text-[0.625rem] font-mono">({folders.length})</span>
               </div>
 
               {folders.map((folder) => {
-                const folderTodos = allProjectTodos.filter((t) => t.folder_id === folder.id);
+                const folderTodos = activeProjectTodos.filter((t) => t.folder_id === folder.id);
                 const isSelected = selectedTodoFolderId === folder.id && !isOverviewActive;
 
                 return (
@@ -1016,7 +1252,7 @@ export default function App() {
                       <FolderIcon className="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />
                       <span className="truncate">{folder.name}</span>
                     </div>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 flex-shrink-0">
+                    <span className="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 flex-shrink-0">
                       {folderTodos.filter((t) => t.completed).length}/{folderTodos.length}
                     </span>
                   </button>
@@ -1024,7 +1260,7 @@ export default function App() {
               })}
 
               {/* Scope: Unfiled / Root Tasks */}
-              {allProjectTodos.some((t) => !t.folder_id) && (
+              {activeProjectTodos.some((t) => !t.folder_id) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1041,9 +1277,9 @@ export default function App() {
                     <FolderIcon className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
                     <span className="truncate">Unfiled Tasks</span>
                   </div>
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 flex-shrink-0">
-                    {allProjectTodos.filter((t) => !t.folder_id && t.completed).length}/
-                    {allProjectTodos.filter((t) => !t.folder_id).length}
+                  <span className="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 flex-shrink-0">
+                    {activeProjectTodos.filter((t) => !t.folder_id && t.completed).length}/
+                    {activeProjectTodos.filter((t) => !t.folder_id).length}
                   </span>
                 </button>
               )}
@@ -1096,140 +1332,90 @@ export default function App() {
             {filteredDocuments.map((doc) => renderDocCard(doc))}
           </div>
         ) : (
-          // In normal explorer mode, render folder tree followed by unfiled documents
-          <div className="space-y-2">
-            {folders.map((folder) => {
-              const isCollapsed = collapsedFolders[folder.id];
-              const folderDocs = filteredDocuments.filter((d) => d.folder_id === folder.id);
+          // Docs-style nested hierarchy: lifecycle stages -> folders -> documents
+          <div className="space-y-1">
+            {filteredDocuments.length === 0 && (
+              <div className="p-3 text-center text-xs text-zinc-400">
+                No documents in this project yet.
+              </div>
+            )}
+
+            {LIFECYCLE_STAGES.map((stage) => {
+              const config = LIFECYCLE_STAGE_CONFIG[stage];
+              const stageFolders = folders.filter(
+                (folder) => (folder.stage || 'architecture') === stage
+              );
+              const stageFolderIds = new Set(stageFolders.map((folder) => folder.id));
+              const unfiledDocs = filteredDocuments.filter(
+                (d) =>
+                  d.stage === stage &&
+                  (!d.folder_id || !stageFolderIds.has(d.folder_id))
+              );
+              const stageDocCount =
+                stageFolders.reduce(
+                  (count, folder) =>
+                    count + filteredDocuments.filter((d) => d.folder_id === folder.id).length,
+                  0
+                ) + unfiledDocs.length;
+
+              if (stageFolders.length === 0 && unfiledDocs.length === 0) return null;
+
+              const isCollapsed = collapsedStages[stage];
 
               return (
-                <div
-                  key={folder.id}
-                  className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 overflow-hidden"
-                >
-                  {/* Folder Header Row */}
-                  <div className="group flex items-center justify-between px-2.5 py-1.5 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/60 transition">
+                <div key={stage} className="space-y-0.5">
+                  <div className="group flex items-center rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800/60 transition">
                     <button
                       type="button"
-                      onClick={(e) => handleToggleFolderCollapse(folder.id, e)}
-                      className="flex items-center gap-1.5 min-w-0 flex-1 text-left text-xs font-semibold text-zinc-800 dark:text-zinc-200"
+                      onClick={(e) => handleToggleStageCollapse(stage, e)}
+                      className="flex items-center gap-1.5 flex-1 min-w-0 px-2 py-1.5 text-left text-[0.6875rem] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400"
+                      title={config.description}
                     >
                       {isCollapsed ? (
-                        <ChevronRight className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
+                        <ChevronRight className="w-3.5 h-3.5 flex-shrink-0" />
                       ) : (
-                        <ChevronDown className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
+                        <ChevronDown className="w-3.5 h-3.5 flex-shrink-0" />
                       )}
-                      {isCollapsed ? (
-                        <FolderIcon className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 flex-shrink-0" />
-                      ) : (
-                        <FolderOpen className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 flex-shrink-0" />
-                      )}
-                      <span className="truncate">{folder.name}</span>
-                      <span className="ml-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
-                        {folderDocs.length}
+                      <span className="truncate">{config.label}</span>
+                      <span className="ml-1 text-[0.625rem] font-mono px-1.5 py-0.2 rounded-full bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 flex-shrink-0">
+                        {stageDocCount}
                       </span>
                     </button>
-
-                    {/* Folder Action Buttons: Pencil & Trash */}
-                    <div className="flex items-center gap-0.5 md:opacity-0 md:group-hover:opacity-100 transition ml-1 flex-shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleStartNewDoc(folder.id)}
-                        className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
-                        title={`Add document to ${folder.name}`}
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => handleOpenRenameFolder(folder, e)}
-                        className="p-1 rounded hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition"
-                        title={`Rename ${folder.name}`}
-                      >
-                        <Edit2 className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => handleOpenDeleteFolder(folder, e)}
-                        className="p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/60 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 transition"
-                        title={`Delete ${folder.name}`}
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCreateDocWithStage(stage)}
+                      className="p-1 mr-1 rounded text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition opacity-0 group-hover:opacity-100 flex-shrink-0"
+                      title={`New ${config.label} document`}
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
                   </div>
 
-                  {/* Folder Documents */}
                   {!isCollapsed && (
-                    <div className="p-1.5 space-y-1 bg-white dark:bg-zinc-950/40 border-t border-zinc-100 dark:border-zinc-800/60">
-                      {folderDocs.length === 0 ? (
-                        <div className="py-2 px-2 text-center text-[11px] text-zinc-400 italic">
-                          <span>Empty folder. </span>
-                          <button
-                            type="button"
-                            onClick={() => handleStartNewDoc(folder.id)}
-                            className="text-indigo-600 dark:text-indigo-400 font-medium hover:underline inline-flex items-center gap-0.5 ml-1"
-                          >
-                            <Plus className="w-3 h-3" /> Add doc
-                          </button>
-                        </div>
-                      ) : (
-                        folderDocs.map((doc) => renderDocCard(doc))
+                    <div className="ml-3 pl-2 border-l border-zinc-200 dark:border-zinc-800 space-y-0.5 py-0.5">
+                      {stageFolders.map((folder) =>
+                        renderFolderTreeNode(
+                          folder,
+                          filteredDocuments.filter((d) => d.folder_id === folder.id)
+                        )
                       )}
+                      {unfiledDocs.map(renderDocTreeItem)}
                     </div>
                   )}
                 </div>
               );
             })}
-
-            {/* Unfiled Documents Section */}
-            {(() => {
-              const unfiledDocs = filteredDocuments.filter(
-                (d) => !d.folder_id || !folders.some((f) => f.id === d.folder_id)
-              );
-              if (unfiledDocs.length === 0 && folders.length > 0) return null;
-
-              return (
-                <div className={folders.length > 0 ? "pt-2 border-t border-zinc-200/70 dark:border-zinc-800/70 space-y-1" : "space-y-1"}>
-                  {folders.length > 0 && (
-                    <div className="px-2 py-1 flex items-center justify-between text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
-                      <span>Unfiled Documents</span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-200/60 dark:bg-zinc-800">
-                        {unfiledDocs.length}
-                      </span>
-                    </div>
-                  )}
-                  {unfiledDocs.map((doc) => renderDocCard(doc))}
-                </div>
-              );
-            })()}
-
-            {folders.length === 0 && filteredDocuments.length > 0 && (
-              <div className="p-3 mt-3 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 text-center">
-                <FolderPlus className="w-5 h-5 mx-auto text-zinc-400 mb-1" />
-                <p className="text-xs text-zinc-700 dark:text-zinc-300 font-medium">Group into Folders</p>
-                <p className="text-[11px] text-zinc-400 mt-0.5 mb-2">Organize system specifications by domain & improve SWE readiness.</p>
-                <button
-                  type="button"
-                  onClick={() => setShowCreateFolderModal(true)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-600 dark:text-indigo-400 text-xs font-medium transition"
-                >
-                  <FolderPlus className="w-3.5 h-3.5" />
-                  <span>Create Folder</span>
-                </button>
-              </div>
-            )}
           </div>
         )}
       </div>
 
       {/* Footer Info */}
-      <div className="p-3 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-[11px] text-zinc-400 flex items-center justify-between">
-        <span className="font-mono text-[10px] text-zinc-400">Vault v1.0</span>
+      <div className="p-3 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50 text-[0.6875rem] text-zinc-400 flex items-center justify-between">
+        <span className="font-mono text-[0.625rem] text-zinc-400">Vault v1.0</span>
         <button
           type="button"
           onClick={() => setShowSyncModal(true)}
-          className="font-mono text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline flex-shrink-0"
+          className="font-mono text-[0.625rem] text-indigo-600 dark:text-indigo-400 hover:underline flex-shrink-0"
         >
           {activeStorageMode === 'server' ? 'WAL Active' : 'Offline Vault'}
         </button>
@@ -1287,7 +1473,7 @@ export default function App() {
             >
               <FileText className="w-3.5 h-3.5" />
               <span>Docs</span>
-              <span className="text-[10px] opacity-75 font-mono">({documents.length})</span>
+              <span className="text-[0.625rem] opacity-75 font-mono">({documents.length})</span>
             </button>
             <button
               type="button"
@@ -1304,7 +1490,7 @@ export default function App() {
             >
               <CheckSquare className="w-3.5 h-3.5" />
               <span>To-Do</span>
-              <span className="text-[10px] opacity-75 font-mono">({allProjectTodos.length})</span>
+              <span className="text-[0.625rem] opacity-75 font-mono">({activeProjectTodos.length})</span>
             </button>
           </div>
         )}
@@ -1321,7 +1507,7 @@ export default function App() {
             <span className="hidden xs:inline">
               {activeStorageMode === 'server' ? 'PC Server' : 'Local Vault'}
             </span>
-            <span className="text-[10px] px-1 py-0.2 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-mono">
+            <span className="text-[0.625rem] px-1 py-0.2 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-mono">
               Sync
             </span>
           </button>
@@ -1410,7 +1596,7 @@ export default function App() {
                         handleSelectOverview();
                       }}
                       className="w-7 h-7 rounded-md bg-indigo-600 flex items-center justify-center text-white text-xs font-bold shadow-2xs hover:opacity-90 transition"
-                      title="Project Overview & Scorecard"
+                      title="Project Overview"
                     >
                       <Award className="w-4 h-4 text-white" />
                     </button>
@@ -1437,7 +1623,7 @@ export default function App() {
                 }
               >
                 <FolderGit2 className="w-4 h-4" />
-                <span className="text-[9px] font-mono">
+                <span className="text-[0.5625rem] font-mono">
                   {currentPage === 'projects' ? projects.length : documents.length}
                 </span>
               </div>
@@ -1455,13 +1641,9 @@ export default function App() {
                   documents={documents}
                   folders={folders}
                   onSelectDoc={handleSelectDoc}
-                  onCreateDocWithTemplate={handleCreateDocWithTemplate}
                   onCreateDocWithStage={handleCreateDocWithStage}
-                  onCreateFolder={() => setShowCreateFolderModal(true)}
                   onRenameProject={() => handleOpenRenameProject(activeProject)}
                   onDeleteProject={() => handleOpenDeleteProject(activeProject)}
-                  onOpenDocuments={() => setCurrentPage('documents')}
-                  storageMode={activeStorageMode}
                 />
               ) : projects.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center p-6 sm:p-8">
@@ -1495,23 +1677,15 @@ export default function App() {
                 documents={documents}
                 folders={folders}
                 onSelectDoc={handleSelectDoc}
-                onCreateDocWithTemplate={handleCreateDocWithTemplate}
                 onCreateDocWithStage={handleCreateDocWithStage}
-                onCreateFolder={() => setShowCreateFolderModal(true)}
                 onRenameProject={() => handleOpenRenameProject(activeProject)}
                 onDeleteProject={() => handleOpenDeleteProject(activeProject)}
-                onOpenDocuments={() => {
-                  setCurrentPage('documents');
-                  setProjectSection('docs');
-                  setIsOverviewActive(false);
-                }}
                 onOpenTodos={() => {
                   setCurrentPage('documents');
                   setProjectSection('todos');
                   setIsOverviewActive(false);
                 }}
-                todoCount={allProjectTodos.length}
-                storageMode={activeStorageMode}
+                todoCount={activeProjectTodos.length}
               />
             ) : projectSection === 'todos' && activeProject ? (
               <ProjectTodoList
@@ -1519,27 +1693,29 @@ export default function App() {
                 folders={folders}
                 documents={documents}
                 todos={allProjectTodos}
+                archives={archives}
                 selectedFolderId={selectedTodoFolderId}
                 onSelectFolder={setSelectedTodoFolderId}
                 onToggleTodo={handleToggleTodo}
                 onCreateTodo={handleCreateTodo}
                 onDeleteTodo={handleDeleteTodo}
+                onArchiveTodo={handleArchiveTodo}
+                onArchiveCompleted={handleArchiveCompleted}
+                onArchiveChecklist={handleArchiveChecklist}
+                onRestoreArchive={handleRestoreArchive}
                 onNavigateToDoc={handleNavigateToDocFromTodo}
-                onOpenCreateFolderModal={() => setShowCreateFolderModal(true)}
               />
             ) : isCreatingDoc || selectedDocument ? (
               <DocumentEditor
-                key={isCreatingDoc ? `new-${pendingTemplate?.id || pendingStage || targetFolderId || 'blank'}` : selectedDocument?.id}
+                key={isCreatingDoc ? `new-${pendingStage || targetFolderId || 'blank'}` : selectedDocument?.id}
                 document={isCreatingDoc ? null : selectedDocument}
                 projectId={selectedProjectId}
                 folders={folders}
                 initialFolderId={targetFolderId}
-                initialTemplate={pendingTemplate}
                 initialStage={pendingStage}
                 onSave={handleSaveDocument}
                 onCancel={() => {
                   setIsCreatingDoc(false);
-                  setPendingTemplate(null);
                   setTargetFolderId(null);
                   if (documents.length > 0) {
                     handleSelectDoc(documents[0].id);
@@ -1789,7 +1965,7 @@ export default function App() {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-zinc-900 dark:text-white">Delete Project</h3>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Permanent action</p>
+                <p className="text-[0.6875rem] text-zinc-500 dark:text-zinc-400">Permanent action</p>
               </div>
             </div>
 
@@ -1831,13 +2007,13 @@ export default function App() {
                 <FolderPlus className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-zinc-900 dark:text-white">Create Document Folder</h3>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Organize specifications by subsystem</p>
+                <h3 className="text-sm font-bold text-zinc-900 dark:text-white">Create Folder</h3>
+                <p className="text-[0.6875rem] text-zinc-500 dark:text-zinc-400">Choose a lifecycle stage and subsystem name</p>
               </div>
             </div>
 
             <p className="text-xs text-zinc-600 dark:text-zinc-400">
-              Categorize documents into modular domains (e.g. Authentication, Billing Engine, Network, Storage) to cover all system design aspects.
+              Folders are grouped under a lifecycle stage so related specifications stay together in the sidebar.
             </p>
 
             <form onSubmit={handleCreateFolder} className="space-y-4">
@@ -1854,12 +2030,29 @@ export default function App() {
                   className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                  Lifecycle Stage
+                </label>
+                <select
+                  value={newFolderStage}
+                  onChange={(e) => setNewFolderStage(e.target.value as LifecycleStage)}
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                >
+                  {LIFECYCLE_STAGES.map((stage) => (
+                    <option key={stage} value={stage}>
+                      {LIFECYCLE_STAGE_CONFIG[stage].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
                 <button
                   type="button"
                   onClick={() => {
                     setShowCreateFolderModal(false);
                     setNewFolderName('');
+                    setNewFolderStage('architecture');
                   }}
                   className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800 transition"
                 >
@@ -1887,8 +2080,8 @@ export default function App() {
                 <Edit2 className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-zinc-900 dark:text-white">Rename Folder</h3>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Update subsystem name</p>
+                <h3 className="text-sm font-bold text-zinc-900 dark:text-white">Edit Folder</h3>
+                <p className="text-[0.6875rem] text-zinc-500 dark:text-zinc-400">Update the name or move it to another lifecycle stage</p>
               </div>
             </div>
 
@@ -1905,6 +2098,22 @@ export default function App() {
                   autoFocus
                   className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                  Lifecycle Stage
+                </label>
+                <select
+                  value={renameFolderStage}
+                  onChange={(e) => setRenameFolderStage(e.target.value as LifecycleStage)}
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                >
+                  {LIFECYCLE_STAGES.map((stage) => (
+                    <option key={stage} value={stage}>
+                      {LIFECYCLE_STAGE_CONFIG[stage].label}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
                 <button
@@ -1940,14 +2149,14 @@ export default function App() {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-zinc-900 dark:text-white">Delete Folder</h3>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Documents will be preserved</p>
+                <p className="text-[0.6875rem] text-zinc-500 dark:text-zinc-400">Documents will be preserved</p>
               </div>
             </div>
 
             <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
               Are you sure you want to delete <strong className="text-zinc-900 dark:text-zinc-100 font-semibold">{folderToDelete.name}</strong>?
             </p>
-            <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 text-[11px] text-amber-800 dark:text-amber-300">
+            <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 text-[0.6875rem] text-amber-800 dark:text-amber-300">
               🛡️ <strong>Safe Document Unlinking:</strong> Documents inside this folder will not be deleted. They will automatically be moved to your unfiled documents.
             </div>
 

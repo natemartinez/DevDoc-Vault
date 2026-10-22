@@ -65,20 +65,24 @@ describe('Folder Organization & Dynamic Project Telemetry', () => {
     const f1 = await createFolder({
       project_id: testProjectId,
       name: 'Ingestion Subsystem',
+      stage: 'development',
     });
     assert.strictEqual(f1.success, true);
     assert.ok(f1.data);
     assert.strictEqual(f1.data.name, 'Ingestion Subsystem');
     assert.strictEqual(f1.data.project_id, testProjectId);
+    assert.strictEqual(f1.data.stage, 'development');
     folderAId = f1.data.id;
 
     const f2 = await createFolder({
       project_id: testProjectId,
       name: 'Storage Tier',
+      stage: 'architecture',
     });
     assert.strictEqual(f2.success, true);
     assert.ok(f2.data);
     assert.strictEqual(f2.data.name, 'Storage Tier');
+    assert.strictEqual(f2.data.stage, 'architecture');
     folderBId = f2.data.id;
 
     // Verify folder listing
@@ -87,15 +91,17 @@ describe('Folder Organization & Dynamic Project Telemetry', () => {
     assert.strictEqual(list.data?.length, 2);
   });
 
-  it('should rename a folder', async () => {
-    const res = await renameFolder(folderAId, 'High-Throughput Ingestion Subsystem');
+  it('should rename a folder and move it to another lifecycle stage', async () => {
+    const res = await renameFolder(folderAId, 'High-Throughput Ingestion Subsystem', 'testing');
     assert.strictEqual(res.success, true);
     assert.ok(res.data);
     assert.strictEqual(res.data.name, 'High-Throughput Ingestion Subsystem');
+    assert.strictEqual(res.data.stage, 'testing');
 
     const list = await getFoldersByProject(testProjectId);
     const renamed = (list.data || []).find((f) => f.id === folderAId);
     assert.strictEqual(renamed?.name, 'High-Throughput Ingestion Subsystem');
+    assert.strictEqual(renamed?.stage, 'testing');
   });
 
   it('should create and assign documents to folders', async () => {

@@ -14,11 +14,13 @@ import type {
   TodoItem,
   CreateTodoInput,
   UpdateTodoInput,
+  ArchiveRecord,
+  CreateArchiveInput,
 } from '@/types/vault';
 import { extractFrontmatter } from './frontmatter';
 
 const DB_NAME = 'DevDocVaultOffline';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 /**
  * Open or upgrade the client-side IndexedDB
@@ -57,6 +59,12 @@ function openIndexedDB(): Promise<IDBDatabase> {
         const todoStore = db.createObjectStore('todos', { keyPath: 'id' });
         todoStore.createIndex('project_id', 'project_id', { unique: false });
         todoStore.createIndex('folder_id', 'folder_id', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('archives')) {
+        const archiveStore = db.createObjectStore('archives', { keyPath: 'id' });
+        archiveStore.createIndex('project_id', 'project_id', { unique: false });
+        archiveStore.createIndex('document_id', 'document_id', { unique: false });
+        archiveStore.createIndex('target_id', 'target_id', { unique: false });
       }
     };
 
@@ -228,6 +236,12 @@ export async function deleteLocalProject(id: string): Promise<void> {
       await deleteFromStore('documents', doc.id);
     }
   }
+  const allArchives = await getAllFromStore<ArchiveRecord>('archives');
+  for (const archive of allArchives) {
+    if (archive.project_id === id) {
+      await deleteFromStore('archives', archive.id);
+    }
+  }
 }
 
 export async function syncServerProjectsToLocal(serverProjects: Project[]): Promise<void> {
@@ -292,21 +306,31 @@ export async function getLocalFolders(projectId: string): Promise<Folder[]> {
   const allFolders = await getAllFromStore<Folder>('folders');
   return allFolders
     .filter((f) => f.project_id === projectId)
+    .map((f) => ({ ...f, stage: f.stage || 'architecture' }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function createLocalFolder(projectId: string, name: string): Promise<Folder> {
+export async function createLocalFolder(
+  projectId: string,
+  name: string,
+  stage: LifecycleStage = 'architecture'
+): Promise<Folder> {
   const folder: Folder = {
     id: crypto.randomUUID ? crypto.randomUUID() : `folder-${Date.now()}`,
     project_id: projectId,
     name: name.trim(),
+    stage,
     created_at: new Date().toISOString(),
   };
   await putToStore('folders', folder);
   return folder;
 }
 
-export async function renameLocalFolder(id: string, name: string): Promise<Folder> {
+export async function renameLocalFolder(
+  id: string,
+  name: string,
+  stage?: LifecycleStage
+): Promise<Folder> {
   const folders = await getAllFromStore<Folder>('folders');
   const existing = folders.find((f) => f.id === id);
   if (!existing) {
@@ -315,6 +339,7 @@ export async function renameLocalFolder(id: string, name: string): Promise<Folde
   const updated: Folder = {
     ...existing,
     name: name.trim(),
+    stage: stage || existing.stage || 'architecture',
   };
   await putToStore('folders', updated);
   return updated;
@@ -398,6 +423,12 @@ export async function saveLocalDocument(
 
 export async function deleteLocalDocument(id: string): Promise<void> {
   await deleteFromStore('documents', id);
+  const allArchives = await getAllFromStore<ArchiveRecord>('archives');
+  for (const archive of allArchives) {
+    if (archive.document_id === id) {
+      await deleteFromStore('archives', archive.id);
+    }
+  }
 }
 
 // ==========================================
@@ -449,6 +480,50 @@ export async function saveLocalTodo(todo: TodoItem): Promise<TodoItem> {
 
 export async function deleteLocalTodo(id: string): Promise<void> {
   await deleteFromStore('todos', id);
+  const allArchives = await getAllFromStore<ArchiveRecord>('archives');
+  for (const archive of allArchives) {
+    if (archive.target_id === id) {
+      await deleteFromStore('archives', archive.id);
+    }
+  }
+}
+
+// ==========================================
+// Archived To-Do Tasks & Checklists
+// ==========================================
+
+export async function getLocalArchives(projectId?: string): Promise<ArchiveRecord[]> {
+  const allArchives = await getAllFromStore<ArchiveRecord>('archives');
+  return allArchives
+    .filter((archive) => (!projectId ? true : archive.project_id === projectId))
+    .sort((a, b) => b.archived_at.localeCompare(a.archived_at));
+}
+
+export async function saveLocalArchive(archive: ArchiveRecord): Promise<ArchiveRecord> {
+  await putToStore('archives', archive);
+  return archive;
+}
+
+export async function createLocalArchive(data: CreateArchiveInput): Promise<ArchiveRecord> {
+  const existing = (await getLocalArchives(data.project_id)).find(
+    (archive) => archive.scope === data.scope && archive.target_id === data.target_id
+  );
+  const record: ArchiveRecord = {
+    id: existing?.id || (crypto.randomUUID ? crypto.randomUUID() : `archive-${Date.now()}`),
+    project_id: data.project_id,
+    document_id: data.document_id || null,
+    folder_id: data.folder_id || null,
+    section_title: data.section_title || undefined,
+    scope: data.scope,
+    target_id: data.target_id,
+    text: data.text || undefined,
+    archived_at: new Date().toISOString(),
+  };
+  return saveLocalArchive(record);
+}
+
+export async function deleteLocalArchive(id: string): Promise<void> {
+  await deleteFromStore('archives', id);
 }
 
 // ==========================================

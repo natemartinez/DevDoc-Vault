@@ -41,6 +41,12 @@ import {
   deleteTodo,
 } from './app/actions/todos';
 import {
+  getArchivesByProject,
+  createArchive,
+  createArchives,
+  deleteArchive,
+} from './app/actions/archives';
+import {
   exportFullVault,
   importVaultBundle,
   processSyncPush,
@@ -395,15 +401,15 @@ async function startServer() {
 
   app.post('/api/projects/:projectId/folders', async (req, res) => {
     const { projectId } = req.params;
-    const { name } = req.body;
-    const result = await createFolder(projectId, name);
+    const { name, stage } = req.body;
+    const result = await createFolder({ project_id: projectId, name, stage });
     res.status(result.success ? 201 : 400).json(result);
   });
 
   app.patch('/api/folders/:id', async (req, res) => {
     const { id } = req.params;
-    const { name } = req.body;
-    const result = await renameFolder(id, name);
+    const { name, stage } = req.body;
+    const result = await renameFolder(id, name, stage);
     res.status(result.success ? 200 : 400).json(result);
   });
 
@@ -506,6 +512,29 @@ async function startServer() {
   app.delete('/api/todos/:id', async (req, res) => {
     const { id } = req.params;
     const result = await deleteTodo(id);
+    res.status(result.success ? 200 : 404).json(result);
+  });
+
+  // Archived To-Do tasks and checklists
+  app.get('/api/projects/:projectId/archives', async (req, res) => {
+    const { projectId } = req.params;
+    const result = await getArchivesByProject(projectId);
+    res.status(result.success ? 200 : 500).json(result);
+  });
+
+  app.post('/api/archives', async (req, res) => {
+    const result = await createArchive(req.body);
+    res.status(result.success ? 201 : 400).json(result);
+  });
+
+  app.post('/api/archives/bulk', async (req, res) => {
+    const result = await createArchives(req.body?.items || []);
+    res.status(result.success ? 201 : 400).json(result);
+  });
+
+  app.delete('/api/archives/:id', async (req, res) => {
+    const { id } = req.params;
+    const result = await deleteArchive(id);
     res.status(result.success ? 200 : 404).json(result);
   });
 

@@ -76,7 +76,7 @@ export const SequenceDiagramBlock: React.FC<SequenceDiagramBlockProps> = ({
       {/* Quick Presets & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1 opacity-80 hover:opacity-100 transition-opacity">
         <div className="flex items-center gap-1 flex-wrap">
-          <span className="text-[10px] font-medium text-zinc-400 flex items-center gap-1">
+          <span className="text-[0.625rem] font-medium text-zinc-400 flex items-center gap-1">
             <Sparkles className="w-2.5 h-2.5 text-sky-500" /> Presets:
           </span>
           {PRESETS.map((p) => (
@@ -84,7 +84,7 @@ export const SequenceDiagramBlock: React.FC<SequenceDiagramBlockProps> = ({
               key={p.id}
               type="button"
               onClick={() => onChange(p.code)}
-              className="text-[10px] px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-sky-600 font-medium transition"
+              className="text-[0.625rem] px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-sky-600 font-medium transition"
             >
               {p.label}
             </button>
@@ -95,7 +95,7 @@ export const SequenceDiagramBlock: React.FC<SequenceDiagramBlockProps> = ({
           <button
             type="button"
             onClick={() => setIsStudioOpen(true)}
-            className="flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 transition"
+            className="flex items-center gap-1 text-[0.625rem] font-medium px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100 transition"
           >
             <Edit3 className="w-2.5 h-2.5 text-sky-600" />
             <span>Studio</span>
@@ -105,7 +105,7 @@ export const SequenceDiagramBlock: React.FC<SequenceDiagramBlockProps> = ({
             <button
               type="button"
               onClick={() => setMode('visual')}
-              className={`flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded transition ${
+              className={`flex items-center gap-1 text-[0.625rem] px-1.5 py-0.5 rounded transition ${
                 mode === 'visual'
                   ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 font-medium shadow-2xs'
                   : 'text-zinc-500 hover:text-zinc-800'
@@ -118,7 +118,7 @@ export const SequenceDiagramBlock: React.FC<SequenceDiagramBlockProps> = ({
             <button
               type="button"
               onClick={() => setMode('code')}
-              className={`flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded transition ${
+              className={`flex items-center gap-1 text-[0.625rem] px-1.5 py-0.5 rounded transition ${
                 mode === 'code'
                   ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 font-medium shadow-2xs'
                   : 'text-zinc-500 hover:text-zinc-800'

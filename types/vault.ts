@@ -127,6 +127,7 @@ export interface Folder {
   id: string;
   project_id: string;
   name: string;
+  stage: LifecycleStage;
   created_at: string; // ISO 8601 string
 }
 
@@ -183,6 +184,7 @@ export interface CreateProjectInput {
 export interface CreateFolderInput {
   project_id: string;
   name: string;
+  stage?: LifecycleStage;
 }
 
 export interface UpsertDocumentInput {
@@ -224,6 +226,7 @@ export interface TodoItem {
   document_id?: string | null;
   document_title?: string;
   folder_name?: string;
+  section_title?: string;
   text: string;
   completed: boolean;
   source: 'doc_checklist' | 'standalone';
@@ -245,4 +248,33 @@ export interface UpdateTodoInput {
   completed?: boolean;
   folder_id?: string | null;
   document_id?: string | null;
+}
+
+/**
+ * Archive Records
+ * Archived tasks and checklists stay in their source document or todo list;
+ * these records only hide them from the active To-Do board.
+ */
+export type ArchiveScope = 'task' | 'checklist';
+
+export interface ArchiveRecord {
+  id: string;
+  project_id: string;
+  document_id?: string | null;
+  folder_id?: string | null;
+  section_title?: string;
+  scope: ArchiveScope;
+  target_id: string;
+  text?: string;
+  archived_at: string;
+}
+
+export interface CreateArchiveInput {
+  project_id: string;
+  document_id?: string | null;
+  folder_id?: string | null;
+  section_title?: string;
+  scope: ArchiveScope;
+  target_id: string;
+  text?: string;
 }

@@ -9,21 +9,14 @@
 
 In a market saturated with tutorial clones and generic dashboards, standing out requires demonstrating that you think and operate like an engineer who ships maintainable, verified software.
 
-**DevDoc Vault** helps developers document their projects across the 5 mandatory software lifecycle stages, automatically assessing each project against key senior engineering disciplines.
+**DevDoc Vault** helps developers document their projects across the 5 mandatory software lifecycle stages.
 
 ---
 
 ## Key Features
 
-### 1. 📊 Project Overview & SWE "Standing Out" Scorecard
-Every tracked project features a dedicated overview evaluating readiness across the 5 pillars that technical hiring managers prioritize:
-- 🏛️ **Architectural Trade-offs:** ADRs with comparison matrices (e.g. SQLite WAL vs. PostgreSQL), caching models, and accepted technical debt.
-- 🚀 **Production Delivery & CI/CD:** Automated delivery pipelines, staged cutovers, environment secret masking, and rollback triggers.
-- ⚠️ **"What Went Wrong" Post-Mortems:** Profiling data, bottlenecks encountered under load, root-cause investigations, and architectural mitigations.
-- 🧪 **Deep Verification:** Automated test pyramids (unit, integration, stress/concurrency) and edge-case failure modes.
-- 📈 **Quantified Engineering Impact:** Measurable operational metrics (latency reduction, memory savings) and strong vs. weak resume bullet formulations.
-
-Any missing pillar features a **1-click "+ Document This Pillar"** action that launches the exact pre-filled engineering scaffold.
+### 1. 📊 Project Overview
+Every tracked project features a dedicated overview that surfaces lifecycle stage coverage and document organization. Browse documents by stage, jump straight into editing, or start a new document from a blank page or starter template.
 
 ### 2. ⚡ In-Editor Smart Starter Templates
 Never face a blank cursor when documenting a system:
